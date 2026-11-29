@@ -1,5 +1,3 @@
-import React from "react";
-
 export function formatMinorCurrency(amountMinor: number, currency = "INR"): string {
   const major = amountMinor / 100;
   try {
