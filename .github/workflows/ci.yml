@@ -1,0 +1,57 @@
+name: DineOS CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: dineos
+          POSTGRES_PASSWORD: dineos_dev_password
+          POSTGRES_DB: dineos_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r apps/api/requirements.txt
+      - name: Run Migrations & Pytest Suite
+        env:
+          DATABASE_URL: postgresql+psycopg://dineos:dineos_dev_password@127.0.0.1:5432/dineos_test
+          TEST_DATABASE_URL: postgresql+psycopg://dineos:dineos_dev_password@127.0.0.1:5432/dineos_test
+          REDIS_URL: redis://127.0.0.1:6379/0
+          JWT_SECRET_KEY: ci-test-secret-key-at-least-32-bytes-long
+        run: |
+          cd apps/api && alembic upgrade head && cd ../..
+          pytest tests/backend -v
+
+  frontend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pnpm install --frozen-lockfile || pnpm install
+      - run: pnpm build:web
