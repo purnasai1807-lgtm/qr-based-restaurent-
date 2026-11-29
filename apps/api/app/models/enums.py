@@ -140,9 +140,11 @@ class PaymentProvider(str, enum.Enum):
     CASH = "CASH"
     CARD_TERMINAL = "CARD_TERMINAL"
     UPI_MANUAL = "UPI_MANUAL"
+    ONLINE_MANUAL = "ONLINE_MANUAL"
 
 
 class PaymentMethod(str, enum.Enum):
+    ONLINE = "ONLINE"
     UPI = "UPI"
     CARD = "CARD"
     NETBANKING = "NETBANKING"

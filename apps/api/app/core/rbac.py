@@ -183,6 +183,9 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "orders:read",
         "waiter:read",
         "waiter:update",
+        "billing:read",
+        "billing:write",
+        "payments:record",
         "notifications:read",
     },
     UserRole.CASHIER.value: {
@@ -233,6 +236,9 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "orders:write",
         "waiter:read",
         "waiter:update",
+        "billing:read",
+        "billing:write",
+        "payments:record",
         "notifications:read",
     },
     UserRole.INVENTORY_MANAGER.value: {

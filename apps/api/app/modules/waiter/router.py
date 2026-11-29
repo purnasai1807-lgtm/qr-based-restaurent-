@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import secrets
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -12,10 +13,24 @@ from app.core.audit import record_audit
 from app.core.database import get_db, lock_query
 from app.core.rbac import AuthContext, require_permissions
 from app.core.websocket import hub
+from app.models.billing import Bill, CashRegisterShift, Payment
 from app.models.dining import DiningSession, ServiceRequest
-from app.models.enums import OrderItemPrepStatus, OrderStatus, ServiceRequestStatus, ServiceRequestType, TableStatus
+from app.models.enums import (
+    BillStatus,
+    CashShiftStatus,
+    OrderItemPrepStatus,
+    OrderStatus,
+    PaymentMethod,
+    PaymentProvider,
+    PaymentStatus,
+    ServiceRequestStatus,
+    ServiceRequestType,
+    TableStatus,
+)
 from app.models.menu_orders import Order, OrderItem
 from app.models.restaurant import DiningTable
+from app.modules.billing.router import _generate_or_refresh_session_bill
+from app.modules.payments.router import _apply_captured_payment_to_bill
 from app.modules.sessions.router import get_active_customer_session
 
 router = APIRouter(tags=["Waiter & Floor Operations"])
@@ -24,6 +39,11 @@ router = APIRouter(tags=["Waiter & Floor Operations"])
 class CreateServiceRequestBody(BaseModel):
     request_type: ServiceRequestType
     note: Optional[str] = Field(default=None, max_length=300)
+
+
+class WaiterCollectPaymentRequest(BaseModel):
+    method: PaymentMethod  # ONLINE, CASH, UPI, CARD
+    reference: Optional[str] = Field(default=None, max_length=120)
 
 
 @router.post("/public/sessions/service-requests", status_code=status.HTTP_201_CREATED)
@@ -110,6 +130,32 @@ def waiter_dashboard(
             .order_by(ServiceRequest.created_at.asc())
         )
     )
+    active_sessions = list(
+        db.scalars(
+            select(DiningSession)
+            .where(
+                DiningSession.tenant_id == tenant_id,
+                DiningSession.branch_id == branch_id,
+                DiningSession.status.in_(["ACTIVE", "BILL_REQUESTED", "PAYMENT_PENDING"]),
+            )
+            .order_by(DiningSession.started_at.asc())
+        )
+    )
+    sess_ids = [s.id for s in active_sessions]
+    orders_by_sess: dict[str, list[Order]] = {sid: [] for sid in sess_ids}
+    bills_by_sess: dict[str, Bill] = {}
+    if sess_ids:
+        for o in db.scalars(
+            select(Order).where(
+                Order.dining_session_id.in_(sess_ids),
+                Order.status.notin_([OrderStatus.CANCELLED.value, OrderStatus.REJECTED.value]),
+            )
+        ):
+            if o.dining_session_id:
+                orders_by_sess[o.dining_session_id].append(o)
+        for b in db.scalars(select(Bill).where(Bill.dining_session_id.in_(sess_ids))):
+            if b.dining_session_id:
+                bills_by_sess[b.dining_session_id] = b
 
     return {
         "tables": [
@@ -122,6 +168,30 @@ def waiter_dashboard(
                 "assigned_waiter_id": t.assigned_waiter_id,
             }
             for t in tables
+        ],
+        "active_sessions": [
+            {
+                "id": s.id,
+                "table_id": s.table_id,
+                "table_code": table_map[s.table_id].code if s.table_id in table_map else "",
+                "table_name": table_map[s.table_id].name if s.table_id in table_map else "",
+                "guest_name": s.guest_name,
+                "guest_count": s.guest_count,
+                "status": s.status,
+                "order_count": len(orders_by_sess.get(s.id, [])),
+                "orders_total_minor": sum(o.total_minor for o in orders_by_sess.get(s.id, [])),
+                "bill": {
+                    "id": bills_by_sess[s.id].id,
+                    "invoice_number": bills_by_sess[s.id].invoice_number,
+                    "total_minor": bills_by_sess[s.id].total_minor,
+                    "paid_minor": bills_by_sess[s.id].paid_minor,
+                    "balance_minor": max(0, bills_by_sess[s.id].total_minor - bills_by_sess[s.id].paid_minor),
+                    "status": bills_by_sess[s.id].status,
+                }
+                if s.id in bills_by_sess
+                else None,
+            }
+            for s in active_sessions
         ],
         "ready_orders": [
             {
@@ -275,3 +345,121 @@ def confirm_table_cleaned(
         {"table_id": table.id, "code": table.code, "status": table.status},
     )
     return {"id": table.id, "code": table.code, "status": table.status}
+
+
+@router.post("/waiter/sessions/{session_id}/collect-payment", status_code=status.HTTP_201_CREATED)
+def waiter_collect_payment(
+    session_id: str,
+    payload: WaiterCollectPaymentRequest,
+    ctx: AuthContext = Depends(require_permissions("waiter:update", "payments:record")),
+    db: Session = Depends(get_db),
+):
+    """
+    Waiter-initiated payment confirmation (Online / Cash / UPI / Card) strictly after orders exist.
+    Generates/refreshes the session bill, records full remaining balance, unlocks the customer's
+    digital receipt, and keeps table in PAYMENT_PENDING until closed to CLEANING.
+    """
+    allowed_methods = {
+        PaymentMethod.ONLINE,
+        PaymentMethod.CASH,
+        PaymentMethod.UPI,
+        PaymentMethod.CARD,
+    }
+    if payload.method not in allowed_methods:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Waiter payment collection supports ONLINE, CASH, UPI, or CARD only.",
+        )
+
+    tenant_id = ctx.assert_tenant_context()
+    sess = db.scalar(
+        lock_query(select(DiningSession).where(DiningSession.id == session_id, DiningSession.tenant_id == tenant_id), db)
+    )
+    if not sess:
+        raise HTTPException(status_code=404, detail="Dining session not found.")
+    ctx.assert_branch_access(sess.branch_id)
+
+    bill = _generate_or_refresh_session_bill(db, sess)
+    if bill.status == BillStatus.PAID.value:
+        return {
+            "bill_id": bill.id,
+            "invoice_number": bill.invoice_number,
+            "bill_status": bill.status,
+            "paid_minor": bill.paid_minor,
+            "total_minor": bill.total_minor,
+            "method": payload.method.value,
+        }
+
+    remaining = max(0, bill.total_minor - bill.paid_minor)
+    if remaining <= 0:
+        raise HTTPException(status_code=409, detail="Bill already settled.")
+
+    provider = (
+        PaymentProvider.CASH.value
+        if payload.method == PaymentMethod.CASH
+        else PaymentProvider.UPI_MANUAL.value
+        if payload.method == PaymentMethod.UPI
+        else PaymentProvider.ONLINE_MANUAL.value
+        if payload.method == PaymentMethod.ONLINE
+        else PaymentProvider.CARD_TERMINAL.value
+    )
+    payment = Payment(
+        tenant_id=tenant_id,
+        branch_id=bill.branch_id,
+        bill_id=bill.id,
+        provider=provider,
+        method=payload.method.value,
+        amount_minor=remaining,
+        currency=bill.currency,
+        status=PaymentStatus.CAPTURED.value,
+        idempotency_key=f"waiter_{bill.id}_{secrets.token_hex(8)}",
+        recorded_by_user_id=ctx.user.id,
+        verified_at=datetime.now(timezone.utc),
+        raw_metadata={"collected_by_waiter": True, "reference": payload.reference},
+    )
+    db.add(payment)
+    _apply_captured_payment_to_bill(db, bill, payment)
+
+    if payload.method == PaymentMethod.CASH:
+        open_shift = db.scalar(
+            lock_query(
+                select(CashRegisterShift).where(
+                    CashRegisterShift.tenant_id == tenant_id,
+                    CashRegisterShift.branch_id == bill.branch_id,
+                    CashRegisterShift.status == CashShiftStatus.OPEN.value,
+                ),
+                db,
+            )
+        )
+        if open_shift:
+            open_shift.expected_cash_minor += remaining
+
+    record_audit(
+        db,
+        action="WAITER_PAYMENT_COLLECTED",
+        entity_type="Payment",
+        entity_id=payment.id,
+        ctx=ctx,
+        after={"bill_id": bill.id, "method": payload.method.value, "amount_minor": remaining},
+    )
+    db.commit()
+
+    event_data = {
+        "bill_id": bill.id,
+        "bill_status": bill.status,
+        "paid_minor": bill.paid_minor,
+        "payment_id": payment.id,
+        "method": payload.method.value,
+    }
+    hub.emit_branch_event(tenant_id, bill.branch_id, ["waiter", "pos", "floor"], "payment.captured", event_data)
+    hub.emit_session_event(sess.id, "payment.captured", event_data)
+
+    return {
+        "payment_id": payment.id,
+        "bill_id": bill.id,
+        "invoice_number": bill.invoice_number,
+        "bill_status": bill.status,
+        "paid_minor": bill.paid_minor,
+        "total_minor": bill.total_minor,
+        "method": payload.method.value,
+    }

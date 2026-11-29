@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -453,12 +453,20 @@ def get_bill_receipt(
 
 @router.get("/public/sessions/receipt")
 def get_customer_receipt(
-    sess: DiningSession = Depends(get_active_customer_session),
+    x_session_token: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
+    if not x_session_token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="X-Session-Token header required.")
+    sess = db.scalar(select(DiningSession).where(DiningSession.session_token == x_session_token))
+    if not sess:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid dining session token.")
     bill = db.scalar(select(Bill).where(Bill.dining_session_id == sess.id))
-    if not bill:
-        raise HTTPException(status_code=404, detail="Bill has not been generated yet.")
+    if not bill or bill.status != BillStatus.PAID.value:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Receipt is only displayed after payment has been completed.",
+        )
     return _build_receipt_response(db, bill)
 
 

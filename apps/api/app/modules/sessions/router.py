@@ -174,6 +174,7 @@ def _build_session_summary(db: Session, sess: DiningSession) -> dict:
             }
             for o in orders
         ],
+        "receipt_available": bool(bill and bill.status == BillStatus.PAID.value),
         "bill": {
             "id": bill.id,
             "invoice_number": bill.invoice_number,

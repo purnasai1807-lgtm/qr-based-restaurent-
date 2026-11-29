@@ -313,9 +313,10 @@ export default function PosPage() {
                       onChange={(e) => setPayMethod(e.target.value)}
                       className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold"
                     >
+                      <option value="ONLINE">Online</option>
                       <option value="CASH">Cash</option>
                       <option value="UPI">UPI</option>
-                      <option value="CARD">Card Terminal</option>
+                      <option value="CARD">Card</option>
                     </select>
                     <button
                       disabled={busy}

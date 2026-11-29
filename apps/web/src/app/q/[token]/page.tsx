@@ -5,11 +5,11 @@ import { useParams } from "next/navigation";
 import { apiRequest, generateIdempotencyKey } from "@dineos/api-client";
 import { formatMinorCurrency } from "@dineos/ui";
 import {
+  AlertTriangle,
   Bell,
   CheckCircle2,
   ChefHat,
   Clock,
-  CreditCard,
   KeyRound,
   Loader2,
   Minus,
@@ -20,7 +20,6 @@ import {
   Sparkles,
   Star,
   Utensils,
-  AlertTriangle,
 } from "lucide-react";
 import { API_V1, WS_BASE_URL } from "@/lib/config";
 import { useRealtimeSocket } from "@/lib/use-websocket";
@@ -49,12 +48,11 @@ export default function CustomerQrPage() {
   const [sessionToken, setSessionToken] = useState<string | null>(null);
   const [sessionData, setSessionData] = useState<any>(null);
   const [menu, setMenu] = useState<any>(null);
-  const [tab, setTab] = useState<"menu" | "cart" | "orders" | "bill">("menu");
+  const [tab, setTab] = useState<"menu" | "cart" | "orders">("menu");
 
   // Search & filter
   const [search, setSearch] = useState("");
   const [dietFilter, setDietFilter] = useState<string>("ALL");
-  const [selectedCatId, setSelectedCatId] = useState<string | null>(null);
 
   // Cart & Customization modal
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -70,11 +68,12 @@ export default function CustomerQrPage() {
   const [joinPinInput, setJoinPinInput] = useState("");
   const [reservationCode, setReservationCode] = useState("");
 
-  // Feedback & Payment
+  // Post-payment Receipt & Feedback (shown ONLY after waiter completes payment)
+  const [receipt, setReceipt] = useState<any>(null);
+  const [billRequested, setBillRequested] = useState(false);
   const [rating, setRating] = useState(5);
   const [fbComment, setFbComment] = useState("");
   const [fbDone, setFbDone] = useState(false);
-  const [receipt, setReceipt] = useState<any>(null);
 
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -96,18 +95,28 @@ export default function CustomerQrPage() {
         ]);
         setSessionData(sess);
         setMenu(m);
-        if (m.categories?.length && !selectedCatId) {
-          setSelectedCatId(m.categories[0].id);
+
+        // Fetch and display receipt ONLY after payment is completed
+        if (sess?.receipt_available || sess?.bill?.status === "PAID") {
+          try {
+            const rcpt = await apiRequest<any>(API_V1, "/public/sessions/receipt", { sessionToken: tok });
+            setReceipt(rcpt);
+          } catch {
+            setReceipt(null);
+          }
+        } else {
+          setReceipt(null);
         }
       } catch (e: any) {
         if (e?.status === 401 || e?.status === 410) {
           window.localStorage.removeItem(storageKey);
           setSessionToken(null);
           setSessionData(null);
+          setReceipt(null);
         }
       }
     },
-    [qrToken, storageKey, selectedCatId]
+    [qrToken, storageKey]
   );
 
   const resolveQr = useCallback(async () => {
@@ -135,7 +144,7 @@ export default function CustomerQrPage() {
     resolveQr();
   }, [resolveQr]);
 
-  // Real-time WebSocket updates for active dining session
+  // Real-time WebSocket updates (auto-reveals receipt as soon as waiter records payment)
   const wsUrl = sessionToken ? `${WS_BASE_URL}/ws/session/${sessionToken}` : null;
   const { connected: wsConnected } = useRealtimeSocket(wsUrl, () => {
     if (sessionToken) fetchSessionAndMenu(sessionToken);
@@ -284,6 +293,7 @@ export default function CustomerQrPage() {
   const handleServiceRequest = async (type: string) => {
     if (!sessionToken) return;
     setBusy(true);
+    setError(null);
     try {
       await apiRequest(API_V1, "/public/sessions/service-requests", {
         method: "POST",
@@ -291,13 +301,9 @@ export default function CustomerQrPage() {
         body: { request_type: type },
       });
       if (type === "BILL_REQUEST") {
-        await apiRequest(API_V1, "/public/sessions/request-bill", {
-          method: "POST",
-          sessionToken,
-        });
+        setBillRequested(true);
         await fetchSessionAndMenu(sessionToken);
-        setTab("bill");
-        showToast("Your bill is ready!");
+        showToast("Waiter notified for bill & payment. Your receipt will appear here once paid.");
       } else {
         showToast("Staff has been notified!");
       }
@@ -305,16 +311,6 @@ export default function CustomerQrPage() {
       setError(e?.detail || "Could not send request.");
     } finally {
       setBusy(false);
-    }
-  };
-
-  const handleLoadReceipt = async () => {
-    if (!sessionToken) return;
-    try {
-      const r = await apiRequest<any>(API_V1, "/public/sessions/receipt", { sessionToken });
-      setReceipt(r);
-    } catch {
-      // ignore
     }
   };
 
@@ -505,7 +501,8 @@ export default function CustomerQrPage() {
     );
   }
 
-  // Active Dining Mobile-First Interface
+  // Active Dining Mobile-First Interface (No customer payment section; receipt displays ONLY after payment by waiter)
+  const isPaid = Boolean(sessionData.receipt_available || sessionData.bill?.status === "PAID");
   const filteredCategories = (menu?.categories || []).map((cat: any) => ({
     ...cat,
     items: (cat.items || []).filter((it: any) => {
@@ -546,7 +543,7 @@ export default function CustomerQrPage() {
       </header>
 
       {toast && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-slate-900 text-white text-xs font-semibold shadow-lg">
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-slate-900 text-white text-xs font-semibold shadow-lg text-center">
           {toast}
         </div>
       )}
@@ -739,11 +736,13 @@ export default function CustomerQrPage() {
         </div>
       )}
 
-      {/* TAB 3: LIVE ORDERS */}
+      {/* TAB 3: LIVE ORDERS & POST-PAYMENT RECEIPT */}
       {tab === "orders" && (
         <div className="p-4 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="font-bold text-lg text-slate-900">Your Orders</h2>
+            <h2 className="font-bold text-lg text-slate-900">
+              {isPaid ? "Orders & Receipt" : "Your Orders"}
+            </h2>
             <div className="flex gap-2">
               <button
                 onClick={() => handleServiceRequest("WATER")}
@@ -788,139 +787,101 @@ export default function CustomerQrPage() {
                   </div>
                 </div>
               ))}
-              <button
-                onClick={() => handleServiceRequest("BILL_REQUEST")}
-                disabled={busy}
-                className="w-full py-3 rounded-xl bg-slate-900 text-white font-semibold text-sm flex items-center justify-center gap-2"
-              >
-                <Receipt className="w-4 h-4" /> Request &amp; View Bill
-              </button>
-            </div>
-          )}
-        </div>
-      )}
 
-      {/* TAB 4: BILL & RECEIPT */}
-      {tab === "bill" && (
-        <div className="p-4 space-y-4">
-          <h2 className="font-bold text-lg text-slate-900">Bill &amp; Payment</h2>
-          {!sessionData.bill ? (
-            <div className="p-6 rounded-2xl border border-slate-200 text-center space-y-3">
-              <p className="text-sm text-slate-600">Ready to wrap up? Generate your table bill anytime.</p>
-              <button
-                onClick={() => handleServiceRequest("BILL_REQUEST")}
-                disabled={busy || !sessionData.orders?.length}
-                style={{ backgroundColor: brandColor }}
-                className="px-5 py-2.5 rounded-xl text-white font-semibold text-sm disabled:opacity-50"
-              >
-                Generate Bill Now
-              </button>
-            </div>
-          ) : (
-            <div className="p-5 rounded-2xl border border-slate-200 bg-white space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div>
-                  <div className="text-xs text-slate-500">Invoice</div>
-                  <div className="font-bold text-sm">{sessionData.bill.invoice_number}</div>
-                </div>
-                <span
-                  className={`px-3 py-1 rounded-full text-xs font-bold ${
-                    sessionData.bill.status === "PAID"
-                      ? "bg-emerald-100 text-emerald-800"
-                      : "bg-amber-100 text-amber-800"
-                  }`}
-                >
-                  {sessionData.bill.status}
-                </span>
-              </div>
-              <div className="space-y-1.5 text-sm">
-                <div className="flex justify-between text-slate-600">
-                  <span>Subtotal</span>
-                  <span>{formatMinorCurrency(sessionData.bill.subtotal_minor, currency)}</span>
-                </div>
-                {sessionData.bill.discount_minor > 0 && (
-                  <div className="flex justify-between text-emerald-700">
-                    <span>Discount</span>
-                    <span>-{formatMinorCurrency(sessionData.bill.discount_minor, currency)}</span>
-                  </div>
-                )}
-                {sessionData.bill.service_charge_minor > 0 && (
-                  <div className="flex justify-between text-slate-600">
-                    <span>Service Charge</span>
-                    <span>{formatMinorCurrency(sessionData.bill.service_charge_minor, currency)}</span>
-                  </div>
-                )}
-                <div className="flex justify-between text-slate-600">
-                  <span>GST ({sessionData.bill.tax_breakdown?.tax_rate_percent || "Tax"})</span>
-                  <span>{formatMinorCurrency(sessionData.bill.tax_minor, currency)}</span>
-                </div>
-                <div className="flex justify-between font-extrabold text-base text-slate-900 pt-2 border-t border-slate-100">
-                  <span>Grand Total</span>
-                  <span>{formatMinorCurrency(sessionData.bill.total_minor, currency)}</span>
-                </div>
-                <div className="flex justify-between text-xs text-slate-500">
-                  <span>Paid / Balance</span>
-                  <span>
-                    {formatMinorCurrency(sessionData.bill.paid_minor, currency)} /{" "}
-                    <strong>{formatMinorCurrency(sessionData.bill.balance_minor, currency)}</strong>
-                  </span>
-                </div>
-              </div>
-
-              {sessionData.bill.status !== "PAID" ? (
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                  To settle this bill via Cash, Card, or Razorpay Test UPI, ask your cashier/waiter or pay at the counter POS.
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4" /> Payment confirmed! Thank you for dining with us.
-                  </div>
-                  <button
-                    onClick={handleLoadReceipt}
-                    className="w-full py-2.5 rounded-xl border border-slate-300 text-sm font-semibold"
-                  >
-                    View Digital Receipt
-                  </button>
+              {/* Before payment: simple button to notify waiter; NO payment form here */}
+              {!isPaid && (
+                <div className="space-y-2 pt-1">
+                  {billRequested || sessionData.status === "BILL_REQUESTED" || sessionData.status === "PAYMENT_PENDING" ? (
+                    <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs text-center">
+                      Your waiter has been notified for payment (Online / Cash / UPI / Card). Your digital receipt will appear here automatically after payment is completed.
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => handleServiceRequest("BILL_REQUEST")}
+                      disabled={busy}
+                      className="w-full py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm flex items-center justify-center gap-2"
+                    >
+                      <Receipt className="w-4 h-4" /> Request Bill from Waiter
+                    </button>
+                  )}
                 </div>
               )}
 
-              {receipt && (
-                <pre className="p-3 rounded-xl bg-slate-900 text-emerald-300 text-[11px] font-mono overflow-x-auto">
-                  {receipt.hardware_printer_payload?.text_preview}
-                </pre>
-              )}
+              {/* ONLY DISPLAY RECEIPT AFTER PAYMENT IS COMPLETED BY WAITER */}
+              {isPaid && sessionData.bill && (
+                <div className="p-5 rounded-2xl border border-emerald-200 bg-white space-y-3 shadow-sm">
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4" /> Payment Completed
+                    </span>
+                    <span className="font-mono">{sessionData.bill.invoice_number}</span>
+                  </div>
 
-              {qrState.restaurant.feedback_enabled && !fbDone && (
-                <form onSubmit={handleFeedback} className="pt-4 border-t border-slate-100 space-y-3">
-                  <div className="text-sm font-semibold text-slate-800">How was your experience?</div>
-                  <div className="flex gap-2">
-                    {[1, 2, 3, 4, 5].map((n) => (
+                  <div className="space-y-1.5 text-sm">
+                    <div className="flex justify-between text-slate-600">
+                      <span>Subtotal</span>
+                      <span>{formatMinorCurrency(sessionData.bill.subtotal_minor, currency)}</span>
+                    </div>
+                    {sessionData.bill.discount_minor > 0 && (
+                      <div className="flex justify-between text-emerald-700">
+                        <span>Discount</span>
+                        <span>-{formatMinorCurrency(sessionData.bill.discount_minor, currency)}</span>
+                      </div>
+                    )}
+                    {sessionData.bill.service_charge_minor > 0 && (
+                      <div className="flex justify-between text-slate-600">
+                        <span>Service Charge</span>
+                        <span>{formatMinorCurrency(sessionData.bill.service_charge_minor, currency)}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between text-slate-600">
+                      <span>GST ({sessionData.bill.tax_breakdown?.tax_rate_percent || "Tax"})</span>
+                      <span>{formatMinorCurrency(sessionData.bill.tax_minor, currency)}</span>
+                    </div>
+                    <div className="flex justify-between font-extrabold text-base text-slate-900 pt-2 border-t border-slate-100">
+                      <span>Total Paid</span>
+                      <span>{formatMinorCurrency(sessionData.bill.paid_minor, currency)}</span>
+                    </div>
+                  </div>
+
+                  {receipt?.hardware_printer_payload?.text_preview && (
+                    <pre className="p-3 rounded-xl bg-slate-900 text-emerald-300 text-[11px] font-mono overflow-x-auto">
+                      {receipt.hardware_printer_payload.text_preview}
+                    </pre>
+                  )}
+
+                  {qrState.restaurant.feedback_enabled && !fbDone && (
+                    <form onSubmit={handleFeedback} className="pt-4 border-t border-slate-100 space-y-3">
+                      <div className="text-sm font-semibold text-slate-800">How was your experience?</div>
+                      <div className="flex gap-2">
+                        {[1, 2, 3, 4, 5].map((n) => (
+                          <button
+                            type="button"
+                            key={n}
+                            onClick={() => setRating(n)}
+                            className={`p-2 rounded-lg border ${rating >= n ? "bg-amber-50 border-amber-300 text-amber-500" : "border-slate-200 text-slate-300"}`}
+                          >
+                            <Star className="w-5 h-5 fill-current" />
+                          </button>
+                        ))}
+                      </div>
+                      <textarea
+                        value={fbComment}
+                        onChange={(e) => setFbComment(e.target.value)}
+                        placeholder="Share a quick note (optional)..."
+                        rows={2}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                      />
                       <button
-                        type="button"
-                        key={n}
-                        onClick={() => setRating(n)}
-                        className={`p-2 rounded-lg border ${rating >= n ? "bg-amber-50 border-amber-300 text-amber-500" : "border-slate-200 text-slate-300"}`}
+                        type="submit"
+                        disabled={busy}
+                        className="w-full py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold"
                       >
-                        <Star className="w-5 h-5 fill-current" />
+                        Submit Feedback
                       </button>
-                    ))}
-                  </div>
-                  <textarea
-                    value={fbComment}
-                    onChange={(e) => setFbComment(e.target.value)}
-                    placeholder="Share a quick note (optional)..."
-                    rows={2}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
-                  />
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="w-full py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold"
-                  >
-                    Submit Feedback
-                  </button>
-                </form>
+                    </form>
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -1003,16 +964,19 @@ export default function CustomerQrPage() {
         </div>
       )}
 
-      {/* Bottom Mobile Navigation */}
+      {/* Bottom Mobile Navigation (3 clean tabs: Menu, Cart, Orders/Receipt) */}
       <nav
         aria-label="Customer Dining Navigation"
-        className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-xl bg-white border-t border-slate-200 grid grid-cols-4 z-30"
+        className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-xl bg-white border-t border-slate-200 grid grid-cols-3 z-30"
       >
         {[
           { id: "menu", label: "Menu", icon: Utensils },
           { id: "cart", label: `Cart${cartCount ? ` (${cartCount})` : ""}`, icon: ShoppingBag },
-          { id: "orders", label: `Orders (${sessionData.orders?.length || 0})`, icon: ChefHat },
-          { id: "bill", label: "Bill", icon: CreditCard },
+          {
+            id: "orders",
+            label: isPaid ? "Receipt" : `Orders (${sessionData.orders?.length || 0})`,
+            icon: isPaid ? Receipt : ChefHat,
+          },
         ].map((nav) => {
           const Icon = nav.icon;
           const active = tab === nav.id;

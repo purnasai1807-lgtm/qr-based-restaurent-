@@ -387,6 +387,8 @@ def record_offline_payment(
         if payload.method == PaymentMethod.CASH
         else PaymentProvider.UPI_MANUAL.value
         if payload.method == PaymentMethod.UPI
+        else PaymentProvider.ONLINE_MANUAL.value
+        if payload.method == PaymentMethod.ONLINE
         else PaymentProvider.CARD_TERMINAL.value
     )
     payment = Payment(

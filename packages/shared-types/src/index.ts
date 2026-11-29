@@ -40,7 +40,7 @@ export type OrderStatus =
 
 export type DietaryType = "VEG" | "NON_VEG" | "EGGETARIAN" | "VEGAN";
 
-export type PaymentMethod = "UPI" | "CARD" | "NETBANKING" | "WALLET" | "CASH";
+export type PaymentMethod = "ONLINE" | "UPI" | "CARD" | "NETBANKING" | "WALLET" | "CASH";
 export type PaymentStatus = "CREATED" | "PENDING" | "CAPTURED" | "FAILED" | "REFUNDED" | "PARTIALLY_REFUNDED";
 
 export interface RoleAssignment {

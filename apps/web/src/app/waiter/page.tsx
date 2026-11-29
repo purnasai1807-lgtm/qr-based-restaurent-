@@ -3,20 +3,31 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiRequest } from "@dineos/api-client";
-import { TABLE_STATUS_META } from "@dineos/ui";
-import { BellRing, Check, CheckCircle2, Loader2, Sparkles, Utensils } from "lucide-react";
+import { formatMinorCurrency, TABLE_STATUS_META } from "@dineos/ui";
+import { BellRing, Check, CheckCircle2, CreditCard, Loader2, Sparkles, Utensils } from "lucide-react";
 import { API_V1, WS_BASE_URL } from "@/lib/config";
 import { useAuth } from "@/lib/auth-context";
 import { useRealtimeSocket } from "@/lib/use-websocket";
 import { TopNav } from "@/components/TopNav";
 
+const WAITER_PAYMENT_METHODS = [
+  { id: "ONLINE", label: "Online" },
+  { id: "CASH", label: "Cash" },
+  { id: "UPI", label: "UPI" },
+  { id: "CARD", label: "Card" },
+] as const;
+
 export default function WaiterPage() {
-  const { accessToken, loading } = useAuth();
+  const { accessToken, loading, user } = useAuth();
   const router = useRouter();
   const [branches, setBranches] = useState<any[]>([]);
   const [branchId, setBranchId] = useState("");
   const [data, setData] = useState<any>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  const currency = user?.restaurant?.currency || "INR";
 
   const loadDashboard = useCallback(async () => {
     if (!accessToken || !branchId) return;
@@ -45,12 +56,17 @@ export default function WaiterPage() {
     accessToken && branchId ? `${WS_BASE_URL}/ws/branch/${branchId}?token=${accessToken}&channel=waiter` : null;
   const { connected } = useRealtimeSocket(wsUrl, () => loadDashboard());
 
-  const run = async (id: string, path: string) => {
+  const run = async (id: string, path: string, body?: unknown, successMsg?: string) => {
     if (!accessToken) return;
     setBusyId(id);
+    setErr(null);
+    setMsg(null);
     try {
-      await apiRequest(API_V1, path, { method: "POST", token: accessToken });
+      await apiRequest(API_V1, path, { method: "POST", token: accessToken, body });
       await loadDashboard();
+      if (successMsg) setMsg(successMsg);
+    } catch (e: any) {
+      setErr(e?.detail || e?.message || "Action failed.");
     } finally {
       setBusyId(null);
     }
@@ -67,6 +83,8 @@ export default function WaiterPage() {
     );
   }
 
+  const orderedSessions = (data.active_sessions || []).filter((s: any) => s.order_count > 0);
+
   return (
     <div className="min-h-screen bg-slate-50">
       <TopNav />
@@ -75,7 +93,7 @@ export default function WaiterPage() {
           <div>
             <h1 className="text-2xl font-bold text-slate-900">Waiter &amp; Floor Operations</h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              {connected ? "🟢 Live updates active" : "Refreshing floor"} · Deliver ready dishes, answer requests, and confirm table cleaning.
+              {connected ? "🟢 Live updates active" : "Refreshing floor"} · Deliver ready dishes, collect payment (Online / Cash / UPI / Card), and confirm table cleaning.
             </p>
           </div>
           <select
@@ -90,6 +108,87 @@ export default function WaiterPage() {
             ))}
           </select>
         </div>
+
+        {msg && <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm">{msg}</div>}
+        {err && <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm">{err}</div>}
+
+        {/* Waiter Payment Collection — shown ONLY after ordering */}
+        <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+          <h2 className="font-bold text-slate-900 flex items-center gap-2">
+            <CreditCard className="w-4 h-4 text-teal-700" /> Table Payments After Ordering ({orderedSessions.length})
+          </h2>
+          {orderedSessions.length === 0 ? (
+            <p className="text-sm text-slate-500 py-4">
+              Payment buttons appear here automatically once a table places an order.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {orderedSessions.map((s: any) => {
+                const paid = s.bill?.status === "PAID";
+                const displayAmount = s.bill ? s.bill.total_minor : s.orders_total_minor;
+                return (
+                  <div key={s.id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-slate-900">
+                          {s.table_code} ({s.table_name}) · {s.order_count} order(s)
+                        </div>
+                        <div className="text-xs text-slate-600">
+                          {s.guest_name || "Walk-in Guest"} · Total:{" "}
+                          <strong>{formatMinorCurrency(displayAmount, currency)}</strong>
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-xs font-bold ${
+                          paid ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {paid ? "PAID (Receipt Live)" : s.status}
+                      </span>
+                    </div>
+
+                    {!paid ? (
+                      <div className="grid grid-cols-4 gap-2">
+                        {WAITER_PAYMENT_METHODS.map((pm) => (
+                          <button
+                            key={pm.id}
+                            disabled={busyId === `${s.id}:${pm.id}`}
+                            onClick={() =>
+                              run(
+                                `${s.id}:${pm.id}`,
+                                `/waiter/sessions/${s.id}/collect-payment`,
+                                { method: pm.id },
+                                `${s.table_code} marked PAID via ${pm.label}. Receipt is now visible to the customer.`
+                              )
+                            }
+                            className="py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-bold transition"
+                          >
+                            {pm.label}
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <button
+                        disabled={busyId === `close:${s.id}`}
+                        onClick={() =>
+                          run(
+                            `close:${s.id}`,
+                            `/sessions/${s.id}/close`,
+                            {},
+                            `Session closed. ${s.table_code} moved to Cleaning Queue.`
+                          )
+                        }
+                        className="w-full py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"
+                      >
+                        Close Session → Move Table to Cleaning
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Ready Orders */}
@@ -108,7 +207,7 @@ export default function WaiterPage() {
                   </div>
                   <button
                     disabled={busyId === ord.id}
-                    onClick={() => run(ord.id, `/waiter/orders/${ord.id}/serve`)}
+                    onClick={() => run(ord.id, `/waiter/orders/${ord.id}/serve`, undefined, `Order ${ord.order_number} served.`)}
                     className="px-3.5 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold"
                   >
                     Mark Served
@@ -172,7 +271,9 @@ export default function WaiterPage() {
                   </div>
                   <button
                     disabled={busyId === tbl.id}
-                    onClick={() => run(tbl.id, `/waiter/tables/${tbl.id}/confirm-cleaned`)}
+                    onClick={() =>
+                      run(tbl.id, `/waiter/tables/${tbl.id}/confirm-cleaned`, undefined, `${tbl.code} is now AVAILABLE.`)
+                    }
                     className="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold inline-flex items-center gap-1"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" /> Confirm Cleaned
