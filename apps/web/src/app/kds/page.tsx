@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiRequest } from "@dineos/api-client";
 import { ChefHat, Clock, CheckCircle2, Flame, Loader2, RefreshCw } from "lucide-react";
-import { API_V1, WS_BASE_URL } from "@/lib/config";
+import { API_V1, getWsBaseUrl } from "@/lib/config";
 import { useAuth } from "@/lib/auth-context";
 import { useRealtimeSocket } from "@/lib/use-websocket";
 import { TopNav } from "@/components/TopNav";
@@ -45,7 +45,7 @@ export default function KdsPage() {
   }, [loadTickets]);
 
   const wsUrl =
-    accessToken && branchId ? `${WS_BASE_URL}/ws/branch/${branchId}?token=${accessToken}&channel=kds` : null;
+    accessToken && branchId ? `${getWsBaseUrl()}/ws/branch/${branchId}?token=${accessToken}&channel=kds` : null;
   const { connected } = useRealtimeSocket(wsUrl, () => {
     loadTickets();
   });

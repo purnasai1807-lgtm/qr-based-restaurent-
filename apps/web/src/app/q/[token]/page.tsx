@@ -21,7 +21,7 @@ import {
   Star,
   Utensils,
 } from "lucide-react";
-import { API_V1, WS_BASE_URL } from "@/lib/config";
+import { API_V1, getWsBaseUrl } from "@/lib/config";
 import { useRealtimeSocket } from "@/lib/use-websocket";
 
 interface CartLine {
@@ -144,11 +144,19 @@ export default function CustomerQrPage() {
     resolveQr();
   }, [resolveQr]);
 
-  // Real-time WebSocket updates (auto-reveals receipt as soon as waiter records payment)
-  const wsUrl = sessionToken ? `${WS_BASE_URL}/ws/session/${sessionToken}` : null;
+  // Real-time WebSocket updates + 5s polling fallback (auto-reveals receipt as soon as waiter records payment)
+  const wsUrl = sessionToken ? `${getWsBaseUrl()}/ws/session/${sessionToken}` : null;
   const { connected: wsConnected } = useRealtimeSocket(wsUrl, () => {
     if (sessionToken) fetchSessionAndMenu(sessionToken);
   });
+
+  useEffect(() => {
+    if (!sessionToken || wsConnected) return;
+    const id = setInterval(() => {
+      fetchSessionAndMenu(sessionToken);
+    }, 5000);
+    return () => clearInterval(id);
+  }, [sessionToken, wsConnected, fetchSessionAndMenu]);
 
   const handleStartSession = async () => {
     setBusy(true);

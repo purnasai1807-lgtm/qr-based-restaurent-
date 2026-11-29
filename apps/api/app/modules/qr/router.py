@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+from urllib.parse import urlparse
 import io
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import segno
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -235,9 +236,24 @@ def regenerate_table_qr(
     }
 
 
+def _safe_base_url(base_url: Optional[str], default_url: str) -> str:
+    candidate = (base_url or default_url).strip().rstrip("/")
+    parsed = urlparse(candidate)
+    if parsed.scheme in ("http", "https") and parsed.netloc:
+        return f"{parsed.scheme}://{parsed.netloc}"
+    return default_url.rstrip("/")
+
+
+@router.get("/public/app-origin")
+def get_public_app_origin():
+    settings = get_settings()
+    return {"public_app_url": settings.PUBLIC_APP_URL.rstrip("/")}
+
+
 @router.get("/qr-codes/{qr_id}/svg")
 def download_qr_svg(
     qr_id: str,
+    base_url: Optional[str] = Query(default=None),
     ctx: AuthContext = Depends(require_permissions("qr:read")),
     db: Session = Depends(get_db),
 ):
@@ -247,11 +263,35 @@ def download_qr_svg(
         raise HTTPException(status_code=404, detail="QR code not found.")
     ctx.assert_branch_access(qr.branch_id)
     settings = get_settings()
-    scan_url = f"{settings.PUBLIC_APP_URL}/q/{qr.token}"
+    origin = _safe_base_url(base_url, settings.PUBLIC_APP_URL)
+    scan_url = f"{origin}/q/{qr.token}"
     qr_obj = segno.make(scan_url, error="m")
     buf = io.BytesIO()
-    qr_obj.save(buf, kind="svg", scale=6, border=2, xmldecl=True)
+    qr_obj.save(buf, kind="svg", scale=7, border=2, xmldecl=True)
     return Response(content=buf.getvalue(), media_type="image/svg+xml")
+
+
+@router.get("/public/qr/{token}/svg")
+def public_qr_svg(
+    token: str,
+    base_url: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    """Render a real, scannable SVG QR code for an active opaque table token."""
+    qr = db.scalar(select(QrCode).where(QrCode.token == token, QrCode.is_active.is_(True)))
+    if not qr:
+        raise HTTPException(status_code=404, detail="QR code not found or revoked.")
+    settings = get_settings()
+    origin = _safe_base_url(base_url, settings.PUBLIC_APP_URL)
+    scan_url = f"{origin}/q/{qr.token}"
+    qr_obj = segno.make(scan_url, error="m")
+    buf = io.BytesIO()
+    qr_obj.save(buf, kind="svg", scale=7, border=2, xmldecl=True)
+    return Response(
+        content=buf.getvalue(),
+        media_type="image/svg+xml",
+        headers={"Cache-Control": "public, max-age=120"},
+    )
 
 
 @router.get("/public/qr/{token}")

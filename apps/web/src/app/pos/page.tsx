@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { apiRequest } from "@dineos/api-client";
 import { formatMinorCurrency } from "@dineos/ui";
 import { CreditCard, Loader2, Printer, Receipt, Wallet } from "lucide-react";
-import { API_V1, WS_BASE_URL } from "@/lib/config";
+import { API_V1, getWsBaseUrl } from "@/lib/config";
 import { useAuth } from "@/lib/auth-context";
 import { useRealtimeSocket } from "@/lib/use-websocket";
 import { TopNav } from "@/components/TopNav";
@@ -62,8 +62,14 @@ export default function PosPage() {
     loadAll();
   }, [loadAll]);
 
-  const wsUrl = accessToken && branchId ? `${WS_BASE_URL}/ws/branch/${branchId}?token=${accessToken}&channel=pos` : null;
-  useRealtimeSocket(wsUrl, () => loadAll());
+  const wsUrl = accessToken && branchId ? `${getWsBaseUrl()}/ws/branch/${branchId}?token=${accessToken}&channel=pos` : null;
+  const { connected } = useRealtimeSocket(wsUrl, () => loadAll());
+
+  useEffect(() => {
+    if (!branchId || connected) return;
+    const id = setInterval(() => loadAll(), 6000);
+    return () => clearInterval(id);
+  }, [branchId, connected, loadAll]);
 
   const runAction = async (fn: () => Promise<void>, success: string) => {
     setBusy(true);

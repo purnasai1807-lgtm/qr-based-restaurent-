@@ -85,10 +85,13 @@ def test_full_restaurant_lifecycle_30_qr_codes_orders_kds_waiter_billing_payment
         assert q["table_id"] not in q["token"]
         assert len(q["token"]) >= 32
 
-    # Download SVG QR code
+    # Download SVG QR code (both authenticated and public scannable SVG endpoint)
     svg_resp = client.get(f"/api/v1/qr-codes/{qrs[0]['id']}/svg", headers=h_owner)
     assert svg_resp.status_code == 200
     assert b"<svg" in svg_resp.content
+    pub_svg = client.get(f"/api/v1/public/qr/{qrs[0]['token']}/svg?base_url=https://live.dineos.in")
+    assert pub_svg.status_code == 200
+    assert b"<svg" in pub_svg.content
 
     # Revoke and regenerate QR code for table 29; old token must immediately fail
     old_token_29 = qrs[29]["token"]

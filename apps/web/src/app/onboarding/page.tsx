@@ -3,10 +3,11 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiRequest } from "@dineos/api-client";
-import { CheckCircle2, Circle, Loader2, QrCode, Rocket, ArrowRight } from "lucide-react";
+import { CheckCircle2, Circle, Loader2, Rocket, ArrowRight } from "lucide-react";
 import { API_V1 } from "@/lib/config";
 import { useAuth } from "@/lib/auth-context";
 import { TopNav } from "@/components/TopNav";
+import { resolveLiveQrBaseUrl } from "@/components/QrCodeModal";
 
 export default function OnboardingPage() {
   const { accessToken, loading, refreshProfile } = useAuth();
@@ -16,6 +17,7 @@ export default function OnboardingPage() {
   const [floors, setFloors] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [qrList, setQrList] = useState<any[]>([]);
+  const [qrBaseUrl, setQrBaseUrl] = useState("");
   const [activeStep, setActiveStep] = useState(1);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -39,15 +41,17 @@ export default function OnboardingPage() {
   const loadState = useCallback(async () => {
     if (!accessToken) return;
     try {
-      const [prog, rest, brs, cats] = await Promise.all([
+      const [prog, rest, brs, cats, originInfo] = await Promise.all([
         apiRequest<any>(API_V1, "/restaurant/onboarding", { token: accessToken }),
         apiRequest<any>(API_V1, "/restaurant", { token: accessToken }),
         apiRequest<any[]>(API_V1, "/branches", { token: accessToken }),
         apiRequest<any[]>(API_V1, "/menu/categories", { token: accessToken }),
+        apiRequest<{ public_app_url: string }>(API_V1, "/public/app-origin").catch(() => ({ public_app_url: "" })),
       ]);
       setProgress(prog);
       setBranches(brs);
       setCategories(cats);
+      setQrBaseUrl((prev) => prev || resolveLiveQrBaseUrl(originInfo.public_app_url));
       if (rest.address) setAddress(rest.address);
       if (rest.contact_phone) setPhone(rest.contact_phone);
       if (rest.gstin) setGstin(rest.gstin);
@@ -449,36 +453,50 @@ export default function OnboardingPage() {
             <div className="space-y-4">
               <div className="flex items-center justify-between flex-wrap gap-3">
                 <div>
-                  <h2 className="text-lg font-bold text-slate-900">Step 5: Your Unique Table QR Codes ({qrList.length})</h2>
-                  <p className="text-sm text-slate-600">Click any table QR link to preview the mobile customer ordering experience.</p>
+                  <h2 className="text-lg font-bold text-slate-900">Step 5: Your Real Scannable Table QR Codes ({qrList.length})</h2>
+                  <p className="text-sm text-slate-600">Scan any QR code directly with a real smartphone camera or print this sheet for your tables.</p>
                 </div>
-                <button
-                  onClick={() => window.print()}
-                  className="px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold hover:bg-slate-50"
-                >
-                  Print QR Sheet
-                </button>
+                <div className="flex items-center gap-2">
+                  <input
+                    value={qrBaseUrl}
+                    onChange={(e) => setQrBaseUrl(e.target.value)}
+                    placeholder="https://your-domain.com"
+                    className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono w-60"
+                    title="Public Base URL encoded into QR codes"
+                  />
+                  <button
+                    onClick={() => window.print()}
+                    className="px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold hover:bg-slate-50 no-print"
+                  >
+                    Print QR Sheet
+                  </button>
+                </div>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-h-96 overflow-y-auto pr-1">
-                {qrList.map((q) => (
-                  <div key={q.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex flex-col items-center text-center gap-2">
-                    <QrCode className="w-8 h-8 text-teal-700" />
-                    <div className="text-sm font-bold text-slate-900">{q.table_code}</div>
-                    <div className="text-xs text-slate-500">{q.floor_name}</div>
-                    <a
-                      href={`/q/${q.token}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs font-semibold text-teal-700 hover:underline"
-                    >
-                      Open Customer Menu →
-                    </a>
-                  </div>
-                ))}
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4 max-h-[28rem] overflow-y-auto pr-1">
+                {qrList.map((q) => {
+                  const base = (qrBaseUrl || resolveLiveQrBaseUrl()).replace(/\/$/, "");
+                  const svgSrc = `${API_V1}/public/qr/${q.token}/svg?base_url=${encodeURIComponent(base)}`;
+                  const scanHref = `${base}/q/${q.token}`;
+                  return (
+                    <div key={q.id} className="p-3 rounded-xl border border-slate-200 bg-white flex flex-col items-center text-center gap-2">
+                      <img src={svgSrc} alt={`QR code for ${q.table_code}`} className="w-32 h-32" />
+                      <div className="text-sm font-bold text-slate-900">{q.table_code}</div>
+                      <div className="text-xs text-slate-500">{q.floor_name}</div>
+                      <a
+                        href={scanHref}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs font-semibold text-teal-700 hover:underline no-print"
+                      >
+                        Open Menu →
+                      </a>
+                    </div>
+                  );
+                })}
               </div>
               <button
                 onClick={() => setActiveStep(6)}
-                className="px-5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold"
+                className="px-5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold no-print"
               >
                 Continue to Launch →
               </button>

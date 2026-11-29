@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { apiRequest } from "@dineos/api-client";
 import { formatMinorCurrency, TABLE_STATUS_META } from "@dineos/ui";
 import { BellRing, Check, CheckCircle2, CreditCard, Loader2, Sparkles, Utensils } from "lucide-react";
-import { API_V1, WS_BASE_URL } from "@/lib/config";
+import { API_V1, getWsBaseUrl } from "@/lib/config";
 import { useAuth } from "@/lib/auth-context";
 import { useRealtimeSocket } from "@/lib/use-websocket";
 import { TopNav } from "@/components/TopNav";
@@ -53,8 +53,14 @@ export default function WaiterPage() {
   }, [loadDashboard]);
 
   const wsUrl =
-    accessToken && branchId ? `${WS_BASE_URL}/ws/branch/${branchId}?token=${accessToken}&channel=waiter` : null;
+    accessToken && branchId ? `${getWsBaseUrl()}/ws/branch/${branchId}?token=${accessToken}&channel=waiter` : null;
   const { connected } = useRealtimeSocket(wsUrl, () => loadDashboard());
+
+  useEffect(() => {
+    if (!branchId || connected) return;
+    const id = setInterval(() => loadDashboard(), 5000);
+    return () => clearInterval(id);
+  }, [branchId, connected, loadDashboard]);
 
   const run = async (id: string, path: string, body?: unknown, successMsg?: string) => {
     if (!accessToken) return;

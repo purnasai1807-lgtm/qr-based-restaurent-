@@ -20,6 +20,7 @@ import {
 import { API_V1 } from "@/lib/config";
 import { useAuth } from "@/lib/auth-context";
 import { TopNav } from "@/components/TopNav";
+import { ScannableQrModal, resolveLiveQrBaseUrl } from "@/components/QrCodeModal";
 
 type TabId = "analytics" | "floors" | "reservations" | "menu" | "inventory" | "employees" | "settings";
 
@@ -38,6 +39,8 @@ export default function DashboardPage() {
   const [inventory, setInventory] = useState<any>(null);
   const [employees, setEmployees] = useState<any[]>([]);
   const [restaurant, setRestaurant] = useState<any>(null);
+  const [qrBaseUrl, setQrBaseUrl] = useState("");
+  const [activeQrModal, setActiveQrModal] = useState<{ code: string; name: string; floor: string; token: string } | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -75,8 +78,12 @@ export default function DashboardPage() {
         const a = await apiRequest<any>(API_V1, `/analytics/overview${activeBranch ? `?branch_id=${activeBranch}` : ""}`, { token: accessToken });
         setAnalytics(a);
       } else if (tab === "floors" && activeBranch && hasPermission("tables:read")) {
-        const fb = await apiRequest<any>(API_V1, `/branches/${activeBranch}/floor-board`, { token: accessToken });
+        const [fb, originInfo] = await Promise.all([
+          apiRequest<any>(API_V1, `/branches/${activeBranch}/floor-board`, { token: accessToken }),
+          apiRequest<{ public_app_url: string }>(API_V1, "/public/app-origin").catch(() => ({ public_app_url: "" })),
+        ]);
         setFloorBoard(fb);
+        setQrBaseUrl((prev) => prev || resolveLiveQrBaseUrl(originInfo.public_app_url));
       } else if (tab === "reservations" && activeBranch && hasPermission("reservations:read")) {
         const [rs, wl] = await Promise.all([
           apiRequest<any[]>(API_V1, `/reservations?branch_id=${activeBranch}`, { token: accessToken }),
@@ -296,48 +303,70 @@ export default function DashboardPage() {
           {tab === "floors" && (
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h1 className="text-2xl font-bold text-slate-900">Floors, Tables &amp; QR Codes</h1>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!branchId || !newFloorName.trim()) return;
-                    run(async () => {
-                      const fl = await apiRequest<any>(API_V1, `/branches/${branchId}/floors`, {
-                        method: "POST",
-                        token: accessToken,
-                        body: { name: newFloorName.trim(), floor_number: (floorBoard?.floors?.length || 0) + 1 },
-                      });
-                      await apiRequest(API_V1, `/floors/${fl.id}/tables/bulk`, {
-                        method: "POST",
-                        token: accessToken,
-                        body: { count: parseInt(bulkCount, 10) || 5, prefix: `F${(floorBoard?.floors?.length || 0) + 1}T`, capacity: 4 },
-                      });
-                      setNewFloorName("");
-                    }, "Floor and table QR codes created!");
-                  }}
-                  className="flex flex-wrap items-center gap-2"
-                >
+                <div>
+                  <h1 className="text-2xl font-bold text-slate-900">Floors, Tables &amp; Real Scannable QR Codes</h1>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Scan any table&apos;s QR directly with a real smartphone camera or click Print to generate tabletop stands.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 no-print">
                   <input
-                    required
-                    value={newFloorName}
-                    onChange={(e) => setNewFloorName(e.target.value)}
-                    placeholder="New floor name..."
-                    className="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                    value={qrBaseUrl}
+                    onChange={(e) => setQrBaseUrl(e.target.value)}
+                    placeholder="http://192.168.x.x:3000 or https://..."
+                    className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono bg-white w-64"
+                    title="Public Base URL encoded into every table QR code"
                   />
-                  <input
-                    type="number"
-                    min="1"
-                    max="50"
-                    value={bulkCount}
-                    onChange={(e) => setBulkCount(e.target.value)}
-                    className="w-20 px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
-                    title="Number of tables"
-                  />
-                  <button disabled={busy} className="px-4 py-2 rounded-xl bg-teal-700 text-white text-sm font-semibold inline-flex items-center gap-1">
-                    <Plus className="w-4 h-4" /> Add Floor + Tables
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-800 text-xs font-semibold hover:bg-slate-50"
+                  >
+                    Print QR Sheet
                   </button>
-                </form>
+                </div>
               </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!branchId || !newFloorName.trim()) return;
+                  run(async () => {
+                    const fl = await apiRequest<any>(API_V1, `/branches/${branchId}/floors`, {
+                      method: "POST",
+                      token: accessToken,
+                      body: { name: newFloorName.trim(), floor_number: (floorBoard?.floors?.length || 0) + 1 },
+                    });
+                    await apiRequest(API_V1, `/floors/${fl.id}/tables/bulk`, {
+                      method: "POST",
+                      token: accessToken,
+                      body: { count: parseInt(bulkCount, 10) || 5, prefix: `F${(floorBoard?.floors?.length || 0) + 1}T`, capacity: 4 },
+                    });
+                    setNewFloorName("");
+                  }, "Floor and table QR codes created!");
+                }}
+                className="flex flex-wrap items-center gap-2 no-print"
+              >
+                <input
+                  required
+                  value={newFloorName}
+                  onChange={(e) => setNewFloorName(e.target.value)}
+                  placeholder="New floor name..."
+                  className="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                />
+                <input
+                  type="number"
+                  min="1"
+                  max="50"
+                  value={bulkCount}
+                  onChange={(e) => setBulkCount(e.target.value)}
+                  className="w-20 px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                  title="Number of tables"
+                />
+                <button disabled={busy} className="px-4 py-2 rounded-xl bg-teal-700 text-white text-sm font-semibold inline-flex items-center gap-1">
+                  <Plus className="w-4 h-4" /> Add Floor + Tables
+                </button>
+              </form>
 
               {floorBoard?.floors?.map((f: any) => (
                 <div key={f.id} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
@@ -349,6 +378,10 @@ export default function DashboardPage() {
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
                     {f.tables.map((t: any) => {
                       const meta = TABLE_STATUS_META[t.status] || TABLE_STATUS_META.AVAILABLE;
+                      const base = (qrBaseUrl || resolveLiveQrBaseUrl()).replace(/\/$/, "");
+                      const thumbSrc = t.qr_token
+                        ? `${API_V1}/public/qr/${t.qr_token}/svg?base_url=${encodeURIComponent(base)}`
+                        : null;
                       return (
                         <div key={t.id} className={`p-3 rounded-xl border ${meta.bg} flex flex-col justify-between gap-2`}>
                           <div>
@@ -359,15 +392,19 @@ export default function DashboardPage() {
                             <div className="text-xs text-slate-500">{t.capacity} seats</div>
                             <div className={`text-[11px] font-semibold mt-1 ${meta.text}`}>{meta.label}</div>
                           </div>
-                          {t.qr_token && (
-                            <a
-                              href={`/q/${t.qr_token}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 text-xs font-semibold text-teal-800 hover:underline pt-1 border-t border-black/5"
+                          {thumbSrc && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setActiveQrModal({ code: t.code, name: t.name, floor: f.name, token: t.qr_token })
+                              }
+                              className="bg-white p-2 rounded-lg border border-black/10 flex flex-col items-center gap-1 hover:shadow-sm transition"
                             >
-                              <QrCode className="w-3.5 h-3.5" /> Open QR Menu
-                            </a>
+                              <img src={thumbSrc} alt={`QR ${t.code}`} className="w-24 h-24" />
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-800 no-print">
+                                <QrCode className="w-3 h-3" /> Enlarge / Download
+                              </span>
+                            </button>
                           )}
                         </div>
                       );
@@ -375,6 +412,17 @@ export default function DashboardPage() {
                   </div>
                 </div>
               ))}
+
+              {activeQrModal && (
+                <ScannableQrModal
+                  tableCode={activeQrModal.code}
+                  tableName={activeQrModal.name}
+                  floorName={activeQrModal.floor}
+                  token={activeQrModal.token}
+                  baseUrl={qrBaseUrl || resolveLiveQrBaseUrl()}
+                  onClose={() => setActiveQrModal(null)}
+                />
+              )}
             </div>
           )}
 
