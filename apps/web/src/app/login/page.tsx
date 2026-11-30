@@ -20,6 +20,7 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const initialMode = searchParams.get("mode") === "register" ? "register" : "login";
   const sessionExpiredReason = searchParams.get("reason") === "session_expired";
+  const passwordResetSuccess = searchParams.get("reset") === "success";
   const [mode, setMode] = useState<"login" | "register">(initialMode);
 
   const [email, setEmail] = useState("");
@@ -162,6 +163,13 @@ function LoginForm() {
             </button>
           </div>
 
+          {passwordResetSuccess && !error && (
+            <div className="mb-4 p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-medium flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-emerald-600" />
+              <span>Password updated successfully. Sign in below with your new password.</span>
+            </div>
+          )}
+
           {sessionExpiredReason && !error && (
             <div className="mb-4 p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium flex items-start gap-2">
               <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-amber-600" />
@@ -272,9 +280,16 @@ function LoginForm() {
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-                Password
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  Password
+                </label>
+                {mode === "login" && (
+                  <Link href="/forgot-password" className="text-[11px] font-bold text-teal-700 hover:underline">
+                    Forgot password?
+                  </Link>
+                )}
+              </div>
               <div className="relative">
                 <input
                   required
@@ -304,6 +319,18 @@ function LoginForm() {
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
               {mode === "register" ? "Create Account & Begin Setup" : "Sign In to Workspace"}
             </button>
+
+            <p className="text-center text-[11px] text-slate-400 pt-1">
+              By continuing, you agree to our{" "}
+              <Link href="/terms" className="text-slate-600 font-semibold hover:text-teal-700 underline">
+                Terms of Service
+              </Link>{" "}
+              and{" "}
+              <Link href="/privacy" className="text-slate-600 font-semibold hover:text-teal-700 underline">
+                Privacy Policy
+              </Link>
+              .
+            </p>
           </form>
         </div>
       </div>

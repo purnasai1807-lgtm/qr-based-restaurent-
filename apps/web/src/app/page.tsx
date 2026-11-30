@@ -333,8 +333,21 @@ export default function HomePage() {
         </section>
       </main>
 
-      <footer className="border-t border-stone-200 bg-white py-6 text-center text-xs text-slate-500">
-        DineOS · Commercial Multi-Tenant QR Restaurant SaaS · 100% Real Operational Data
+      <footer className="border-t border-stone-200 bg-white py-6 px-4 text-xs text-slate-500">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
+          <span>DineOS · Commercial Multi-Tenant QR Restaurant SaaS · 100% Real Operational Data</span>
+          <div className="flex items-center gap-5 font-semibold">
+            <Link href="/terms" className="hover:text-teal-700 transition">
+              Terms of Service
+            </Link>
+            <Link href="/privacy" className="hover:text-teal-700 transition">
+              Privacy Policy
+            </Link>
+            <Link href="/admin" className="hover:text-teal-700 transition">
+              Platform Admin
+            </Link>
+          </div>
+        </div>
       </footer>
     </div>
   );

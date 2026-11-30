@@ -3,8 +3,9 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "@dineos/api-client";
 import { formatMinorCurrency } from "@dineos/ui";
-import { CreditCard, LifeBuoy, ScrollText, Settings, Upload } from "lucide-react";
+import { CreditCard, KeyRound, LifeBuoy, ScrollText, Settings, Upload } from "lucide-react";
 import { API_V1 } from "@/lib/config";
+import { useAuth, type SessionUser } from "@/lib/auth-context";
 
 interface Props {
   accessToken: string;
@@ -25,9 +26,15 @@ export function SettingsTab({
   onFeedback,
   onRefreshProfile,
 }: Props) {
+  const { setAuthSession } = useAuth();
   const [subscription, setSubscription] = useState<any>(null);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
+
+  // Change password
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
 
   // Support ticket
   const [ticketSubject, setTicketSubject] = useState("");
@@ -470,6 +477,87 @@ export function SettingsTab({
           </form>
         </section>
       </div>
+
+      {/* Account Security: Change Password */}
+      <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <h2 className="font-bold text-slate-900 flex items-center gap-2">
+            <KeyRound className="w-4 h-4 text-teal-700" /> Account Security · Change Password
+          </h2>
+          <span className="text-[11px] text-slate-500">
+            Changing your password immediately signs out all other devices.
+          </span>
+        </div>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            onFeedback(null, null);
+            if (newPassword.length < 8) {
+              onFeedback(null, "New password must be at least 8 characters long.");
+              return;
+            }
+            if (newPassword !== confirmNewPassword) {
+              onFeedback(null, "New passwords do not match.");
+              return;
+            }
+            setBusy(true);
+            try {
+              const res = await apiRequest<{ access_token: string; refresh_token: string; user: SessionUser }>(
+                API_V1,
+                "/auth/change-password",
+                {
+                  method: "POST",
+                  token: accessToken,
+                  body: { current_password: currentPassword, new_password: newPassword },
+                }
+              );
+              setAuthSession(res.access_token, res.refresh_token, res.user);
+              setCurrentPassword("");
+              setNewPassword("");
+              setConfirmNewPassword("");
+              onFeedback("Password changed successfully and other sessions signed out.", null);
+            } catch (err: any) {
+              onFeedback(null, err?.detail || err?.message || "Unable to change password.");
+            } finally {
+              setBusy(false);
+            }
+          }}
+          className="grid grid-cols-1 sm:grid-cols-4 gap-2.5"
+        >
+          <input
+            required
+            type="password"
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+            placeholder="Current password"
+            className="px-3 py-2 rounded-xl border border-slate-300 text-xs"
+          />
+          <input
+            required
+            minLength={8}
+            type="password"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            placeholder="New password (8+ chars)"
+            className="px-3 py-2 rounded-xl border border-slate-300 text-xs"
+          />
+          <input
+            required
+            minLength={8}
+            type="password"
+            value={confirmNewPassword}
+            onChange={(e) => setConfirmNewPassword(e.target.value)}
+            placeholder="Confirm new password"
+            className="px-3 py-2 rounded-xl border border-slate-300 text-xs"
+          />
+          <button
+            disabled={busy}
+            className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold"
+          >
+            Update Password
+          </button>
+        </form>
+      </section>
 
       {/* Tenant Audit Trail */}
       {canReadAudit && (

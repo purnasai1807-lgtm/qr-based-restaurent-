@@ -18,6 +18,13 @@
       ]
     }
   },
+  "schedules": {
+    "maintenance-tick": {
+      "schedule": "*/15 * * * *",
+      "path": "/api/v1/internal/worker-tick",
+      "requestMethod": "POST"
+    }
+  },
   "rewrites": [
     {
       "source": "/api/v1/(.*)",

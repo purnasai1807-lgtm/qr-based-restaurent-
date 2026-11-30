@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -12,19 +12,21 @@ from sqlalchemy.orm import Session
 from app.core.audit import record_audit
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.email import send_password_reset_email
 from app.core.rbac import AuthContext, get_current_context, get_permissions_for_roles
 from app.core.redis_store import store
 from app.core.security import (
     create_access_token,
     create_refresh_token,
     decode_token,
+    generate_opaque_token,
     hash_password,
     hash_token,
     verify_password,
 )
 from app.core.subscriptions import assign_trial_subscription
 from app.models.enums import UserRole
-from app.models.platform import StaffInvitation, Tenant, User, UserRoleAssignment
+from app.models.platform import PasswordResetToken, StaffInvitation, Tenant, User, UserRoleAssignment
 from app.models.restaurant import Restaurant
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -58,6 +60,20 @@ class AcceptInviteRequest(BaseModel):
     token: str
     password: str = Field(min_length=8, max_length=128)
     phone: Optional[str] = None
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=16, max_length=256)
+    new_password: str = Field(min_length=8, max_length=128)
 
 
 def _build_auth_response(db: Session, user: User) -> dict:
@@ -336,3 +352,115 @@ def accept_invite(payload: AcceptInviteRequest, db: Session = Depends(get_db)):
     )
     db.commit()
     return _build_auth_response(db, user)
+
+
+@router.post("/change-password")
+def change_password(
+    payload: ChangePasswordRequest,
+    ctx: AuthContext = Depends(get_current_context),
+    db: Session = Depends(get_db),
+):
+    if not verify_password(payload.current_password, ctx.user.password_hash):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect.")
+    if payload.current_password == payload.new_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must be different from your current password.",
+        )
+
+    ctx.user.password_hash = hash_password(payload.new_password)
+    ctx.user.token_version += 1  # Revokes all older active sessions
+    record_audit(
+        db,
+        action="USER_PASSWORD_CHANGED",
+        entity_type="User",
+        entity_id=ctx.user.id,
+        ctx=ctx,
+    )
+    db.commit()
+    return _build_auth_response(db, ctx.user)
+
+
+@router.post("/forgot-password")
+def forgot_password(
+    payload: ForgotPasswordRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    settings = get_settings()
+    ip = request.client.host if request.client else "unknown"
+    if not store.allow_request(f"auth:forgot:{ip}", settings.RATE_LIMIT_AUTH_PER_MINUTE):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many requests. Please wait a moment.")
+
+    email_norm = payload.email.lower().strip()
+    user = db.scalar(select(User).where(User.email == email_norm, User.is_active.is_(True)))
+    email_dispatched = False
+    if user:
+        raw_token = generate_opaque_token(32)
+        reset_row = PasswordResetToken(
+            user_id=user.id,
+            token_hash=hash_token(raw_token),
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=30),
+        )
+        db.add(reset_row)
+        db.flush()
+        record_audit(
+            db,
+            action="PASSWORD_RESET_REQUESTED",
+            entity_type="User",
+            entity_id=user.id,
+            tenant_id=user.tenant_id,
+        )
+        db.commit()
+
+        reset_url = f"{settings.PUBLIC_APP_URL.rstrip('/')}/reset-password/{raw_token}"
+        email_dispatched = send_password_reset_email(
+            to_email=user.email,
+            full_name=user.full_name,
+            reset_url=reset_url,
+        )
+
+    # Uniform response prevents email address enumeration
+    return {
+        "status": "ok",
+        "email_delivery_configured": bool(email_dispatched or __import__("os").environ.get("RESEND_API_KEY", "").strip()),
+        "message": "If an active account exists for that email, password reset instructions have been sent.",
+    }
+
+
+@router.post("/reset-password")
+def reset_password(
+    payload: ResetPasswordRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    settings = get_settings()
+    ip = request.client.host if request.client else "unknown"
+    if not store.allow_request(f"auth:reset:{ip}", settings.RATE_LIMIT_AUTH_PER_MINUTE):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many requests. Please wait a moment.")
+
+    token_row = db.scalar(select(PasswordResetToken).where(PasswordResetToken.token_hash == hash_token(payload.token)))
+    if not token_row or token_row.used_at is not None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Reset link is invalid or has already been used.")
+
+    now = datetime.now(timezone.utc)
+    exp = token_row.expires_at if token_row.expires_at.tzinfo else token_row.expires_at.replace(tzinfo=timezone.utc)
+    if now > exp:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This reset link has expired. Please request a new one.")
+
+    user = db.get(User, token_row.user_id)
+    if not user or not user.is_active:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Account is not active.")
+
+    user.password_hash = hash_password(payload.new_password)
+    user.token_version += 1
+    token_row.used_at = now
+    record_audit(
+        db,
+        action="PASSWORD_RESET_COMPLETED",
+        entity_type="User",
+        entity_id=user.id,
+        tenant_id=user.tenant_id,
+    )
+    db.commit()
+    return {"status": "ok", "message": "Password updated successfully. You can now sign in with your new password."}

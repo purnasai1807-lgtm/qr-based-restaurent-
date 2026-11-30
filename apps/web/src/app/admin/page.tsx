@@ -15,13 +15,20 @@ import {
   X,
 } from "lucide-react";
 import { API_V1 } from "@/lib/config";
-import { useAuth } from "@/lib/auth-context";
+import { useAuth, type SessionUser } from "@/lib/auth-context";
 import { TopNav } from "@/components/TopNav";
 import { PageSkeleton } from "@/components/Skeletons";
 
 export default function SaasAdminPage() {
-  const { accessToken, loading, hasPermission } = useAuth();
+  const { accessToken, loading, hasPermission, setAuthSession } = useAuth();
   const router = useRouter();
+  const [bootstrapStatus, setBootstrapStatus] = useState<{ super_admin_exists: boolean; bootstrap_enabled: boolean } | null>(null);
+  const [bsName, setBsName] = useState("");
+  const [bsEmail, setBsEmail] = useState("");
+  const [bsPassword, setBsPassword] = useState("");
+  const [bsSecret, setBsSecret] = useState("");
+  const [bsSubmitting, setBsSubmitting] = useState(false);
+
   const [dashboard, setDashboard] = useState<any>(null);
   const [tenants, setTenants] = useState<any[]>([]);
   const [plans, setPlans] = useState<any[]>([]);
@@ -69,12 +76,49 @@ export default function SaasAdminPage() {
   }, [accessToken, hasPermission]);
 
   useEffect(() => {
-    if (!loading && !accessToken) {
+    apiRequest<{ super_admin_exists: boolean; bootstrap_enabled: boolean }>(API_V1, "/saas/bootstrap-status")
+      .then((res) => setBootstrapStatus(res))
+      .catch(() => setBootstrapStatus({ super_admin_exists: true, bootstrap_enabled: false }));
+  }, []);
+
+  useEffect(() => {
+    if (!loading && !accessToken && bootstrapStatus && !bootstrapStatus.bootstrap_enabled) {
       router.push("/login");
     } else if (accessToken) {
       loadAll();
     }
-  }, [loading, accessToken, router, loadAll]);
+  }, [loading, accessToken, bootstrapStatus, router, loadAll]);
+
+  const handleBootstrap = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr(null);
+    setBsSubmitting(true);
+    try {
+      const resp = await fetch(`${API_V1}/saas/bootstrap-super-admin`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Bootstrap-Secret": bsSecret.trim(),
+        },
+        body: JSON.stringify({
+          full_name: bsName.trim(),
+          email: bsEmail.trim(),
+          password: bsPassword,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(data.detail || "Bootstrap failed.");
+      }
+      setAuthSession(data.access_token, data.refresh_token, data.user as SessionUser);
+      setBootstrapStatus({ super_admin_exists: true, bootstrap_enabled: false });
+      setMsg("Founder Super Admin account created and permanently locked against re-bootstrap.");
+    } catch (e: any) {
+      setErr(e?.message || "Failed to create Super Admin.");
+    } finally {
+      setBsSubmitting(false);
+    }
+  };
 
   const run = async (fn: () => Promise<void>, okMsg: string) => {
     setBusy(true);
@@ -93,11 +137,103 @@ export default function SaasAdminPage() {
 
   const hasAdminAccess = hasPermission("saas:dashboard") || hasPermission("saas:support:manage");
 
-  if (loading) {
+  if (loading || !bootstrapStatus) {
     return (
       <div className="min-h-screen bg-[#faf9f6]">
         <TopNav />
         <PageSkeleton cards={4} />
+      </div>
+    );
+  }
+
+  if (!hasAdminAccess && bootstrapStatus.bootstrap_enabled) {
+    return (
+      <div className="min-h-screen bg-[#faf9f6]">
+        <TopNav />
+        <main className="max-w-md mx-auto px-4 py-12">
+          <div className="bg-white rounded-3xl border border-stone-200 p-8 shadow-xl shadow-stone-900/5 space-y-5">
+            <div className="text-center space-y-2">
+              <div className="w-12 h-12 rounded-2xl bg-slate-900 text-amber-400 flex items-center justify-center mx-auto">
+                <ShieldCheck className="w-6 h-6" />
+              </div>
+              <h1 className="text-xl font-extrabold text-slate-900">One-Time Founder Super Admin Setup</h1>
+              <p className="text-xs text-slate-500">
+                No Platform Super Admin exists yet. Enter your Vercel <code>SUPER_ADMIN_BOOTSTRAP_SECRET</code> and
+                chosen founder credentials to claim this console. Once created, setup permanently locks.
+              </p>
+            </div>
+
+            {err && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                {err}
+              </div>
+            )}
+
+            <form onSubmit={handleBootstrap} className="space-y-3.5">
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                  Founder Full Name
+                </label>
+                <input
+                  required
+                  minLength={2}
+                  value={bsName}
+                  onChange={(e) => setBsName(e.target.value)}
+                  placeholder="Enter your name"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                  Founder Email (dedicated admin email)
+                </label>
+                <input
+                  required
+                  type="email"
+                  value={bsEmail}
+                  onChange={(e) => setBsEmail(e.target.value)}
+                  placeholder="founder@yourdomain.com"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                  Super Admin Password (10+ characters)
+                </label>
+                <input
+                  required
+                  minLength={10}
+                  type="password"
+                  value={bsPassword}
+                  onChange={(e) => setBsPassword(e.target.value)}
+                  placeholder="Strong passphrase"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                  Bootstrap Secret (from Vercel Env Vars)
+                </label>
+                <input
+                  required
+                  type="password"
+                  value={bsSecret}
+                  onChange={(e) => setBsSecret(e.target.value)}
+                  placeholder="Paste SUPER_ADMIN_BOOTSTRAP_SECRET"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm font-mono"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={bsSubmitting}
+                className="w-full py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-extrabold text-sm flex items-center justify-center gap-2"
+              >
+                {bsSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                Create Founder Super Admin
+              </button>
+            </form>
+          </div>
+        </main>
       </div>
     );
   }

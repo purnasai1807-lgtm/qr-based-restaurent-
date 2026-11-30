@@ -11,11 +11,13 @@ from sqlalchemy.orm import Session
 from app.core.audit import record_audit
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.email import send_staff_invite_email
 from app.core.rbac import AuthContext, require_permissions
 from app.core.security import generate_opaque_token, hash_password, hash_token
 from app.core.subscriptions import enforce_employee_limit
 from app.models.enums import UserRole
 from app.models.platform import EmployeeShift, StaffInvitation, User, UserRoleAssignment
+from app.models.restaurant import Restaurant
 
 router = APIRouter(prefix="/employees", tags=["Employee Management"])
 
@@ -170,12 +172,22 @@ def invite_employee(
     record_audit(db, action="EMPLOYEE_INVITED", entity_type="StaffInvitation", entity_id=invite.id, ctx=ctx, after={"email": invite.email, "role": invite.role})
     db.commit()
     settings = get_settings()
+    invite_url = f"{settings.PUBLIC_APP_URL.rstrip('/')}/invite/{raw_token}"
+    restaurant = db.scalar(select(Restaurant).where(Restaurant.tenant_id == tenant_id))
+    email_sent = send_staff_invite_email(
+        to_email=invite.email,
+        full_name=invite.full_name,
+        restaurant_name=restaurant.name if restaurant else "DineOS Restaurant",
+        role=invite.role,
+        invite_url=invite_url,
+    )
     return {
         "invitation_id": invite.id,
         "email": invite.email,
         "role": invite.role,
         "invite_token": raw_token,
-        "invite_url": f"{settings.PUBLIC_APP_URL.rstrip('/')}/invite/{raw_token}",
+        "invite_url": invite_url,
+        "email_sent": email_sent,
         "expires_at": invite.expires_at,
     }
 

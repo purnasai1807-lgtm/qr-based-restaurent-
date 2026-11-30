@@ -312,3 +312,86 @@ def test_all_17_modules_end_to_end_production_guarantees(client: TestClient):
     # Verify employee deactivation immediately revokes JWT access
     assert client.post(f"/api/v1/employees/{waiter_id}/deactivate", headers=owner_hdr).status_code == 200
     assert client.get(f"/api/v1/waiter/dashboard?branch_id={branch_id}", headers=waiter_hdr).status_code == 401
+
+
+def test_commercial_launch_password_reset_change_password_and_super_admin_bootstrap(client: TestClient, monkeypatch):
+    """Verify change-password, forgot/reset password (with email dispatch), worker-tick GET/POST, and one-time Super Admin bootstrap."""
+    owner = register_restaurant(client, email="founder.sec@dineos.in", restaurant_name="Saffron House")
+    old_token = owner["access_token"]
+
+    # 1. Change password -> revokes old JWT, returns fresh JWT
+    ch = client.post(
+        "/api/v1/auth/change-password",
+        headers=auth_headers(old_token),
+        json={"current_password": "StrongPassword#2026", "new_password": "NewStrongPassword#2026"},
+    )
+    assert ch.status_code == 200
+    new_token = ch.json()["access_token"]
+    assert client.get("/api/v1/auth/me", headers=auth_headers(old_token)).status_code == 401
+    assert client.get("/api/v1/auth/me", headers=auth_headers(new_token)).status_code == 200
+
+    # 2. Forgot password + Reset password (non-enumerating + one-time token + revokes old JWT)
+    captured: dict[str, str] = {}
+
+    def fake_send_reset(*, to_email: str, full_name: str, reset_url: str) -> bool:
+        captured["email"] = to_email
+        captured["reset_url"] = reset_url
+        return True
+
+    monkeypatch.setattr("app.modules.auth.router.send_password_reset_email", fake_send_reset)
+
+    # Nonexistent email still returns 200 uniform response
+    fp_missing = client.post("/api/v1/auth/forgot-password", json={"email": "nobody-here@dineos.in"})
+    assert fp_missing.status_code == 200
+
+    # Existing email dispatches reset link
+    fp_ok = client.post("/api/v1/auth/forgot-password", json={"email": "founder.sec@dineos.in"})
+    assert fp_ok.status_code == 200
+    assert captured.get("email") == "founder.sec@dineos.in"
+    raw_token = captured["reset_url"].split("/reset-password/")[-1]
+
+    rst = client.post("/api/v1/auth/reset-password", json={"token": raw_token, "new_password": "ResetPassword#2026"})
+    assert rst.status_code == 200
+
+    # Replay of same reset token MUST fail
+    assert client.post("/api/v1/auth/reset-password", json={"token": raw_token, "new_password": "AnotherPassword#2026"}).status_code == 400
+
+    # Previous JWT revoked; login with reset password succeeds
+    assert client.get("/api/v1/auth/me", headers=auth_headers(new_token)).status_code == 401
+    assert client.post("/api/v1/auth/login", json={"email": "founder.sec@dineos.in", "password": "ResetPassword#2026"}).status_code == 200
+
+    # 3. Scheduled maintenance worker-tick accepts both GET and POST with CRON_SECRET
+    monkeypatch.setenv("CRON_SECRET", "test-cron-secret-value-123456")
+    assert client.get("/api/v1/internal/worker-tick", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert client.get("/api/v1/internal/worker-tick", headers={"Authorization": "Bearer test-cron-secret-value-123456"}).status_code == 200
+    assert client.post("/api/v1/internal/worker-tick", headers={"Authorization": "Bearer test-cron-secret-value-123456"}).status_code == 200
+
+    # 4. One-time Founder Super Admin Bootstrap
+    monkeypatch.setenv("SUPER_ADMIN_BOOTSTRAP_SECRET", "founder-bootstrap-secret-987654")
+    st_before = client.get("/api/v1/saas/bootstrap-status").json()
+    if not st_before["super_admin_exists"]:
+        assert st_before["bootstrap_enabled"] is True
+        bad = client.post(
+            "/api/v1/saas/bootstrap-super-admin",
+            headers={"X-Bootstrap-Secret": "wrong-secret"},
+            json={"full_name": "Founder Admin", "email": "super.founder@dineos.in", "password": "FounderPassword#2026"},
+        )
+        assert bad.status_code == 401
+
+        ok_bs = client.post(
+            "/api/v1/saas/bootstrap-super-admin",
+            headers={"X-Bootstrap-Secret": "founder-bootstrap-secret-987654"},
+            json={"full_name": "Founder Admin", "email": "super.founder@dineos.in", "password": "FounderPassword#2026"},
+        )
+        assert ok_bs.status_code == 201
+        sa_hdr = auth_headers(ok_bs.json()["access_token"])
+        assert client.get("/api/v1/saas/dashboard", headers=sa_hdr).status_code == 200
+
+        # Permanently locked on second attempt
+        locked = client.post(
+            "/api/v1/saas/bootstrap-super-admin",
+            headers={"X-Bootstrap-Secret": "founder-bootstrap-secret-987654"},
+            json={"full_name": "Second Admin", "email": "second.founder@dineos.in", "password": "FounderPassword#2026"},
+        )
+        assert locked.status_code == 409
+        assert client.get("/api/v1/saas/bootstrap-status").json()["bootstrap_enabled"] is False
