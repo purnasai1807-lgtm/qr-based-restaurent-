@@ -29,32 +29,6 @@
 9. **Business Operations**: Menu & recipe management, inventory & supplier procurement with auditable stock movements, employee/shift management, customer CRM/loyalty/feedback, waitlist, omnichannel order types (dine-in, takeaway, pickup, delivery), hardware/ESC-POS printer abstraction, and real database-backed analytics.
 10. **SaaS Administration**: Subscription plans, backend-enforced feature/branch/table/employee limits, Super Admin & scoped Support Admin controls, and audit trails.
 
-## Quick Start
-
-### 1. Environment Variables
-Copy `.env.example` to `.env` and fill in values (safe defaults are provided for local development; Razorpay operates strictly in test/mock verification mode unless test keys are provided).
-
-### 2. Run with Docker Compose
-```bash
-docker compose -f infrastructure/docker-compose.yml up -d
-```
-
-### 3. Run Locally (Windows / Linux / macOS without Docker)
-```powershell
-# Start local PostgreSQL (if using local PostgreSQL 18 installation)
-powershell -ExecutionPolicy Bypass -File scripts/start_local_pg.ps1
-
-# Run database migrations
-cd apps/api
-..\..\.venv\Scripts\python.exe -m alembic upgrade head
-
-# Start API server
-..\..\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
-
-# Start Frontend (in another terminal)
-cd apps/web
-pnpm dev
-```
 
 ## Documentation Index
 
