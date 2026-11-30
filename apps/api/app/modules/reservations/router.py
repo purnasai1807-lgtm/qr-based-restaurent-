@@ -169,6 +169,7 @@ def _allocate_and_create_reservation(
             created_by_user_id=created_by_user_id,
         )
         db.add(reservation)
+        db.flush()
 
         now = datetime.now(timezone.utc)
         walk_in_buf = int(policy.get("walk_in_buffer_before_reservation_minutes", 60))

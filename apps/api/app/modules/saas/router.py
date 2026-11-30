@@ -22,6 +22,7 @@ from app.models.platform import (
     SupportTicket,
     Tenant,
     TenantSubscription,
+    User,
 )
 from app.models.restaurant import Branch, DiningTable, Restaurant
 
@@ -72,6 +73,7 @@ def get_my_subscription(
     sub, plan = get_tenant_plan(db, tenant_id)
     branches_used = db.scalar(select(func.count(Branch.id)).where(Branch.tenant_id == tenant_id, Branch.is_active.is_(True))) or 0
     tables_used = db.scalar(select(func.count(DiningTable.id)).where(DiningTable.tenant_id == tenant_id, DiningTable.is_active.is_(True))) or 0
+    employees_used = db.scalar(select(func.count(User.id)).where(User.tenant_id == tenant_id, User.is_active.is_(True))) or 0
     return {
         "subscription_id": sub.id,
         "status": sub.status,
@@ -87,7 +89,7 @@ def get_my_subscription(
             "max_employees": plan.max_employees,
             "features": plan.features_json,
         },
-        "usage": {"branches": branches_used, "tables": tables_used},
+        "usage": {"branches": branches_used, "tables": tables_used, "employees": employees_used},
     }
 
 
@@ -308,6 +310,7 @@ def saas_create_plan(
         features_json=payload.features_json,
     )
     db.add(plan)
+    db.flush()
     record_audit(db, action="SAAS_PLAN_CREATED", entity_type="SubscriptionPlan", entity_id=plan.id, ctx=ctx, after={"code": code})
     db.commit()
     return {"id": plan.id, "code": plan.code, "name": plan.name}
@@ -337,6 +340,7 @@ def saas_assign_subscription(
         current_period_end=now + timedelta(days=payload.duration_days),
     )
     db.add(sub)
+    db.flush()
     if payload.status == SubscriptionStatus.ACTIVE:
         tenant.status = TenantStatus.ACTIVE.value
     record_audit(

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
+import secrets
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -366,7 +367,7 @@ def create_purchase_order(
         tenant_id=tenant_id,
         branch_id=payload.branch_id,
         supplier_id=sup.id,
-        po_number=f"PO-{count + 1001}",
+        po_number=f"PO-{count + 1001}-{secrets.token_hex(2).upper()}",
         status=PurchaseOrderStatus.ORDERED.value,
         total_minor=total_minor,
         ordered_at=datetime.now(timezone.utc),

@@ -439,6 +439,7 @@ def waiter_collect_payment(
         raw_metadata={"collected_by_waiter": True, "reference": payload.reference},
     )
     db.add(payment)
+    db.flush()
     _apply_captured_payment_to_bill(db, bill, payment)
 
     if payload.method == PaymentMethod.CASH:

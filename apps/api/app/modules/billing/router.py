@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import secrets
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
@@ -54,7 +55,13 @@ class CloseCashShiftRequest(BaseModel):
 def _next_invoice_number(db: Session, tenant_id: str, branch_code: str) -> str:
     year = datetime.now(timezone.utc).strftime("%Y")
     count = db.scalar(select(func.count(Bill.id)).where(Bill.tenant_id == tenant_id)) or 0
-    return f"INV-{branch_code[:4].upper()}-{year}-{count + 1:05d}"
+    prefix = f"INV-{branch_code[:4].upper()}-{year}-{count + 1:05d}"
+    for _ in range(10):
+        candidate = f"{prefix}-{secrets.token_hex(2).upper()}"
+        exists = db.scalar(select(Bill.id).where(Bill.tenant_id == tenant_id, Bill.invoice_number == candidate))
+        if not exists:
+            return candidate
+    return f"{prefix}-{secrets.token_hex(4).upper()}"
 
 
 def _serialize_bill(db: Session, bill: Bill) -> dict[str, Any]:
@@ -601,6 +608,7 @@ def open_cash_shift(
         notes=payload.notes,
     )
     db.add(shift)
+    db.flush()
     record_audit(db, action="CASH_SHIFT_OPENED", entity_type="CashRegisterShift", entity_id=shift.id, ctx=ctx, after={"opening_cash_minor": shift.opening_cash_minor})
     db.commit()
     return {"id": shift.id, "status": shift.status, "opening_cash_minor": shift.opening_cash_minor, "expected_cash_minor": shift.expected_cash_minor}

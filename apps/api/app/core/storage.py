@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 import secrets
 from pathlib import Path
@@ -7,7 +8,9 @@ from pathlib import Path
 import httpx
 from fastapi import HTTPException, UploadFile, status
 
-from app.core.config import get_settings
+from app.core.config import IS_VERCEL, get_settings
+
+logger = logging.getLogger("dineos.storage")
 
 ALLOWED_IMAGE_TYPES = {
     "image/jpeg": ".jpg",
@@ -54,11 +57,14 @@ async def save_uploaded_image(tenant_id: str, category: str, file: UploadFile) -
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.put(
                 f"https://blob.vercel-storage.com/{blob_path}",
+                params={"pathname": blob_path},
                 content=data,
                 headers={
                     "Authorization": f"Bearer {blob_token}",
                     "Content-Type": content_type,
-                    "x-api-version": "7",
+                    "x-content-type": content_type,
+                    "x-api-version": "12",
+                    "x-vercel-blob-access": "public",
                     "x-add-random-suffix": "0",
                 },
             )
@@ -66,6 +72,12 @@ async def save_uploaded_image(tenant_id: str, category: str, file: UploadFile) -
                 payload = resp.json()
                 if payload.get("url"):
                     return str(payload["url"])
+            logger.error("Vercel Blob upload failed (status=%s): %s", resp.status_code, resp.text[:300])
+            if IS_VERCEL:
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail="Image upload to cloud storage failed. Please retry shortly.",
+                )
 
     target_dir = Path(settings.LOCAL_UPLOAD_DIR) / rel_dir
     target_dir.mkdir(parents=True, exist_ok=True)

@@ -44,6 +44,7 @@ export default function KdsPage() {
   const { accessToken, loading, hasPermission } = useAuth();
   const router = useRouter();
   const [branches, setBranches] = useState<any[]>([]);
+  const [branchesLoaded, setBranchesLoaded] = useState(false);
   const [branchId, setBranchId] = useState<string>("");
   const [station, setStation] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
@@ -115,13 +116,14 @@ export default function KdsPage() {
           setBranches(b);
           if (b.length) setBranchId((prev) => prev || b[0].id);
         })
-        .catch((e: any) => setErr(e?.detail || e?.message || "Failed to load branches."));
+        .catch((e: any) => setErr(e?.detail || e?.message || "Failed to load branches."))
+        .finally(() => setBranchesLoaded(true));
     }
   }, [loading, accessToken, router]);
 
   useEffect(() => {
     loadTickets();
-    const timer = setInterval(loadTickets, 10000);
+    const timer = setInterval(loadTickets, 5000);
     return () => clearInterval(timer);
   }, [loadTickets]);
 
@@ -204,10 +206,33 @@ export default function KdsPage() {
     return tickets.filter((t) => t.status === statusFilter);
   }, [tickets, statusFilter]);
 
-  if (loading) {
+  if (loading || (!branchesLoaded && !err)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-950 text-white">
         <Loader2 className="w-6 h-6 animate-spin mr-2 text-amber-400" /> Loading Kitchen Display...
+      </div>
+    );
+  }
+
+  if (branchesLoaded && branches.length === 0) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100">
+        <TopNav />
+        <main className="max-w-md mx-auto px-4 py-16">
+          <div className="bg-slate-900 rounded-3xl border border-slate-800 p-8 text-center space-y-4">
+            <ChefHat className="w-10 h-10 text-amber-400 mx-auto" />
+            <h1 className="text-xl font-extrabold text-white">No Branch Configured Yet</h1>
+            <p className="text-sm text-slate-400">
+              Create your first branch, tables, and menu in the Setup Wizard to start receiving live kitchen orders.
+            </p>
+            <button
+              onClick={() => router.push("/onboarding")}
+              className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-bold"
+            >
+              Open Setup Wizard
+            </button>
+          </div>
+        </main>
       </div>
     );
   }
@@ -226,7 +251,7 @@ export default function KdsPage() {
               <h1 className="text-2xl font-extrabold text-white tracking-tight">Kitchen Display System</h1>
               <p className="text-xs text-slate-400 flex items-center gap-2 mt-0.5">
                 <span className={`w-2 h-2 rounded-full ${connected ? "bg-emerald-400 animate-pulse" : "bg-amber-400"}`} />
-                {connected ? "Live WebSocket Connected" : "Auto-refreshing every 10s"} · Tap individual dishes to bump items
+                {connected ? "Live WebSocket Connected" : "Auto-refreshing every 5s"} · Tap individual dishes to bump items
               </p>
             </div>
           </div>

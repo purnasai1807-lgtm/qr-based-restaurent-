@@ -291,9 +291,29 @@ export function CustomersTab({
                         {p.min_order_minor > 0 && ` · Min ${formatMinorCurrency(p.min_order_minor, currency)}`}
                       </div>
                     </div>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${p.is_active ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-600"}`}>
-                      {p.is_active ? "Active" : "Inactive"}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${p.is_active ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-600"}`}>
+                        {p.is_active ? "Active" : "Paused"}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          run(
+                            () =>
+                              apiRequest(API_V1, `/promotions/${p.id}`, {
+                                method: "PATCH",
+                                token: accessToken,
+                                body: { is_active: !p.is_active },
+                              }),
+                            `Promotion ${p.code} ${p.is_active ? "paused" : "activated"}.`
+                          )
+                        }
+                        className="px-2 py-1 rounded-lg border border-slate-300 hover:bg-slate-50 text-[10px] font-bold text-slate-700"
+                      >
+                        {p.is_active ? "Pause" : "Activate"}
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -326,9 +346,37 @@ export function CustomersTab({
                     </div>
                     {f.comment && <p className="text-xs text-slate-700">{f.comment}</p>}
                     {f.complaint_status !== "NONE" && (
-                      <span className="inline-block px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
-                        Complaint: {f.complaint_status}
-                      </span>
+                      <div className="flex items-center gap-2 pt-1">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
+                            f.complaint_status === "RESOLVED"
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-rose-100 text-rose-800"
+                          }`}
+                        >
+                          Complaint: {f.complaint_status}
+                        </span>
+                        {f.complaint_status !== "RESOLVED" && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              run(
+                                () =>
+                                  apiRequest(API_V1, `/feedback/${f.id}`, {
+                                    method: "PATCH",
+                                    token: accessToken,
+                                    body: { complaint_status: "RESOLVED" },
+                                  }),
+                                "Guest complaint marked resolved."
+                              )
+                            }
+                            className="px-2 py-0.5 rounded-lg bg-teal-700 text-white text-[10px] font-bold hover:bg-teal-800"
+                          >
+                            Mark Resolved
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 ))}

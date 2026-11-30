@@ -27,6 +27,7 @@ export default function PosPage() {
   const { accessToken, loading, user, hasPermission } = useAuth();
   const router = useRouter();
   const [branches, setBranches] = useState<any[]>([]);
+  const [branchesLoaded, setBranchesLoaded] = useState(false);
   const [branchId, setBranchId] = useState("");
   const [sessions, setSessions] = useState<any[]>([]);
   const [bills, setBills] = useState<any[]>([]);
@@ -97,7 +98,8 @@ export default function PosPage() {
           setBranches(b);
           if (b.length) setBranchId((prev) => prev || b[0].id);
         })
-        .catch((e: any) => setErr(e?.detail || e?.message || "Failed to load branches."));
+        .catch((e: any) => setErr(e?.detail || e?.message || "Failed to load branches."))
+        .finally(() => setBranchesLoaded(true));
     }
   }, [loading, accessToken, router]);
 
@@ -141,11 +143,33 @@ export default function PosPage() {
 
   const openShift = shifts.find((s) => s.status === "OPEN");
 
-  if (loading) {
+  if (loading || (!branchesLoaded && !err)) {
     return (
       <div className="min-h-screen bg-[#faf9f6]">
         <TopNav />
         <PageSkeleton cards={4} />
+      </div>
+    );
+  }
+
+  if (branchesLoaded && branches.length === 0) {
+    return (
+      <div className="min-h-screen bg-[#faf9f6]">
+        <TopNav />
+        <main className="max-w-md mx-auto px-4 py-16">
+          <div className="bg-white rounded-3xl border border-stone-200 p-8 text-center shadow-xs space-y-4">
+            <h1 className="text-xl font-extrabold text-slate-900">No Branch Configured Yet</h1>
+            <p className="text-sm text-slate-600">
+              Create your first branch, floors, and tables in the Setup Wizard to open POS billing and cash drawer shifts.
+            </p>
+            <button
+              onClick={() => router.push("/onboarding")}
+              className="w-full py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold"
+            >
+              Open Setup Wizard
+            </button>
+          </div>
+        </main>
       </div>
     );
   }

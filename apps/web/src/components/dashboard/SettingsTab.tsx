@@ -388,6 +388,24 @@ export function SettingsTab({
                   />
                 </div>
               </div>
+              {typeof subscription.usage?.employees === "number" && (
+                <div>
+                  <div className="flex justify-between mb-1">
+                    <span className="text-slate-600">Active Staff</span>
+                    <span className="font-mono font-bold">
+                      {subscription.usage.employees} / {subscription.plan.max_employees}
+                    </span>
+                  </div>
+                  <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                    <div
+                      className="h-full bg-teal-600 rounded-full"
+                      style={{
+                        width: `${Math.min(100, (subscription.usage.employees / subscription.plan.max_employees) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           </section>
         )}

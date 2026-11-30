@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -16,7 +16,6 @@ from app.models.dining import DiningSession, Reservation
 from app.models.enums import ComplaintStatus
 from app.models.menu_orders import Order
 from app.models.restaurant import Restaurant
-from app.modules.sessions.router import get_active_customer_session
 
 router = APIRouter(tags=["Customers, Loyalty, Feedback & Promotions"])
 
@@ -45,12 +44,20 @@ class LoyaltyAdjustRequest(BaseModel):
 class PromotionCreateRequest(BaseModel):
     code: str = Field(min_length=2, max_length=64)
     name: str = Field(min_length=2, max_length=160)
-    discount_type: str = Field(default="PERCENT_BPS")  # PERCENT_BPS or FIXED_MINOR
+    discount_type: str = Field(default="PERCENT_BPS", pattern="^(PERCENT_BPS|FIXED_MINOR)$")
     discount_value: int = Field(gt=0)
     min_order_minor: int = Field(default=0, ge=0)
     max_discount_minor: Optional[int] = Field(default=None, ge=0)
     starts_at: Optional[datetime] = None
     ends_at: Optional[datetime] = None
+
+
+class PromotionUpdateRequest(BaseModel):
+    is_active: bool
+
+
+class FeedbackStatusUpdateRequest(BaseModel):
+    complaint_status: ComplaintStatus
 
 
 @router.get("/customers")
@@ -176,12 +183,21 @@ def adjust_loyalty_points(
 @router.post("/public/sessions/feedback", status_code=status.HTTP_201_CREATED)
 def submit_public_feedback(
     payload: PublicFeedbackRequest,
-    sess: DiningSession = Depends(get_active_customer_session),
+    x_session_token: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
+    """Allow diners to submit feedback both during dining and after payment/table close via their session token."""
+    if not x_session_token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="X-Session-Token header required.")
+    sess = db.scalar(select(DiningSession).where(DiningSession.session_token == x_session_token))
+    if not sess:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid dining session token.")
     restaurant = db.scalar(select(Restaurant).where(Restaurant.tenant_id == sess.tenant_id))
     if restaurant and not restaurant.feedback_enabled:
         raise HTTPException(status_code=403, detail="Feedback is currently disabled by this restaurant.")
+    existing_fb = db.scalar(select(Feedback).where(Feedback.dining_session_id == sess.id))
+    if existing_fb:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Feedback has already been submitted for this visit.")
     fb = Feedback(
         tenant_id=sess.tenant_id,
         branch_id=sess.branch_id,
@@ -263,4 +279,38 @@ def create_promotion(
     )
     db.add(promo)
     db.commit()
-    return {"id": promo.id, "code": promo.code, "name": promo.name}
+    return {"id": promo.id, "code": promo.code, "name": promo.name, "is_active": promo.is_active}
+
+
+@router.patch("/promotions/{promo_id}")
+def update_promotion_status(
+    promo_id: str,
+    payload: PromotionUpdateRequest,
+    ctx: AuthContext = Depends(require_permissions("promotions:manage")),
+    db: Session = Depends(get_db),
+):
+    tenant_id = ctx.assert_tenant_context()
+    promo = db.scalar(select(Promotion).where(Promotion.id == promo_id, Promotion.tenant_id == tenant_id))
+    if not promo:
+        raise HTTPException(status_code=404, detail="Promotion not found.")
+    promo.is_active = payload.is_active
+    record_audit(db, action="PROMOTION_UPDATED", entity_type="Promotion", entity_id=promo.id, ctx=ctx, after={"is_active": promo.is_active})
+    db.commit()
+    return {"id": promo.id, "code": promo.code, "is_active": promo.is_active}
+
+
+@router.patch("/feedback/{feedback_id}")
+def update_feedback_complaint_status(
+    feedback_id: str,
+    payload: FeedbackStatusUpdateRequest,
+    ctx: AuthContext = Depends(require_permissions("feedback:read")),
+    db: Session = Depends(get_db),
+):
+    tenant_id = ctx.assert_tenant_context()
+    fb = db.scalar(select(Feedback).where(Feedback.id == feedback_id, Feedback.tenant_id == tenant_id))
+    if not fb:
+        raise HTTPException(status_code=404, detail="Feedback entry not found.")
+    fb.complaint_status = payload.complaint_status.value
+    record_audit(db, action="FEEDBACK_COMPLAINT_UPDATED", entity_type="Feedback", entity_id=fb.id, ctx=ctx, after={"complaint_status": fb.complaint_status})
+    db.commit()
+    return {"id": fb.id, "complaint_status": fb.complaint_status}

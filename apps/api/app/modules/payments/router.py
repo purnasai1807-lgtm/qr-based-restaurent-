@@ -407,6 +407,7 @@ def record_offline_payment(
         raw_metadata={"reference": payload.reference} if payload.reference else {},
     )
     db.add(payment)
+    db.flush()
     _apply_captured_payment_to_bill(db, bill, payment)
 
     # Update active cashier cash drawer expected balance if CASH
@@ -487,6 +488,7 @@ def process_refund(
         authorized_by_user_id=ctx.user.id,
     )
     db.add(refund)
+    db.flush()
 
     total_refunded_now = int(already_refunded) + payload.amount_minor
     payment.status = (

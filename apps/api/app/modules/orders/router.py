@@ -14,12 +14,14 @@ from app.core.database import get_db, lock_query
 from app.core.idempotency import check_idempotency, save_idempotency
 from app.core.rbac import AuthContext, require_permissions
 from app.core.websocket import hub
+from app.models.billing import Bill
 from app.models.business import Ingredient, Recipe, StockMovement
 from app.models.dining import DiningSession
-from app.models.enums import OrderStatus, OrderType, TableStatus
+from app.models.enums import BillStatus, OrderStatus, OrderType, TableStatus
 from app.models.menu_orders import MenuItem, MenuItemAddon, MenuItemVariant, Order, OrderItem
 from app.models.platform import Notification
 from app.models.restaurant import Branch, DiningTable, Restaurant
+from app.modules.billing.calculator import calculate_bill_totals
 from app.modules.sessions.router import get_active_customer_session
 
 router = APIRouter(tags=["Order Management"])
@@ -59,6 +61,63 @@ def _round_bps(amount_minor: int, bps: int) -> int:
 def _generate_order_number(db: Session, tenant_id: str, branch_code: str) -> str:
     count = db.scalar(select(func.count(Order.id)).where(Order.tenant_id == tenant_id)) or 0
     return f"{branch_code[:4].upper()}-{count + 1001}"
+
+
+def _sync_open_session_bill(db: Session, tenant_id: str, session_id: Optional[str]) -> None:
+    """Keep any unpaid OPEN bill synced automatically when orders are added or cancelled."""
+    if not session_id:
+        return
+    bill = db.scalar(
+        lock_query(
+            select(Bill).where(
+                Bill.dining_session_id == session_id,
+                Bill.tenant_id == tenant_id,
+                Bill.status == BillStatus.OPEN.value,
+                Bill.paid_minor == 0,
+            ),
+            db,
+        )
+    )
+    if not bill:
+        return
+    restaurant = db.scalar(select(Restaurant).where(Restaurant.tenant_id == tenant_id))
+    if not restaurant:
+        return
+    active_orders = list(
+        db.scalars(
+            select(Order).where(
+                Order.dining_session_id == session_id,
+                Order.status.notin_([OrderStatus.CANCELLED.value, OrderStatus.REJECTED.value]),
+            )
+        )
+    )
+    if not active_orders:
+        bill.subtotal_minor = 0
+        bill.discount_minor = 0
+        bill.service_charge_minor = 0
+        bill.tax_minor = 0
+        bill.delivery_fee_minor = 0
+        bill.total_minor = 0
+        bill.tax_breakdown_json = {}
+        bill.version += 1
+        return
+    calc = calculate_bill_totals(
+        subtotal_minor=sum(o.subtotal_minor for o in active_orders),
+        discount_minor=bill.discount_minor,
+        service_charge_bps=restaurant.service_charge_bps,
+        tax_rate_bps=restaurant.default_tax_rate_bps,
+        tax_inclusive=restaurant.tax_inclusive,
+        delivery_fee_minor=sum(o.delivery_fee_minor for o in active_orders),
+        gstin=restaurant.gstin,
+    )
+    bill.subtotal_minor = calc.subtotal_minor
+    bill.discount_minor = calc.discount_minor
+    bill.service_charge_minor = calc.service_charge_minor
+    bill.tax_minor = calc.tax_minor
+    bill.delivery_fee_minor = calc.delivery_fee_minor
+    bill.total_minor = calc.total_minor
+    bill.tax_breakdown_json = calc.tax_breakdown
+    bill.version += 1
 
 
 def _consume_recipes_for_order(db: Session, order: Order, order_items: list[OrderItem]) -> int:
@@ -230,6 +289,10 @@ def _build_and_save_order(
 
     # Deduct recipe stock where configured
     _consume_recipes_for_order(db, order, order_items_to_create)
+
+    # Keep any existing unpaid OPEN bill automatically synced with this new order
+    if dining_session:
+        _sync_open_session_bill(db, tenant_id, dining_session.id)
 
     if table and table.status in (
         TableStatus.OCCUPIED.value,
@@ -475,6 +538,9 @@ def cancel_order(
     order.cancel_reason = payload.reason
     for oi in db.scalars(select(OrderItem).where(OrderItem.order_id == order.id)):
         oi.prep_status = "CANCELLED"
+
+    db.flush()
+    _sync_open_session_bill(db, tenant_id, order.dining_session_id)
 
     record_audit(
         db,

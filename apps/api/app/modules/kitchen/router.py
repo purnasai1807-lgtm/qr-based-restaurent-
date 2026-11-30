@@ -156,6 +156,10 @@ def update_kitchen_order_status(
         order.cancel_reason = payload.reason or "Rejected by kitchen"
         for oi in order_items:
             oi.prep_status = OrderItemPrepStatus.CANCELLED.value
+        db.flush()
+        from app.modules.orders.router import _sync_open_session_bill
+
+        _sync_open_session_bill(db, tenant_id, order.dining_session_id)
 
     record_audit(
         db,

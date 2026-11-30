@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.audit import record_audit
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.rbac import AuthContext, require_permissions
 from app.core.security import generate_opaque_token, hash_password, hash_token
@@ -144,12 +145,18 @@ def invite_employee(
     tenant_id = ctx.assert_tenant_context()
     if payload.role.value not in ALLOWED_RESTAURANT_ROLES:
         raise HTTPException(status_code=400, detail="Invalid restaurant staff role.")
+    if payload.branch_id:
+        ctx.assert_branch_access(payload.branch_id)
     enforce_employee_limit(db, tenant_id)
+
+    email_norm = payload.email.lower().strip()
+    if db.scalar(select(User).where(User.email == email_norm)):
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
 
     raw_token = generate_opaque_token(24)
     invite = StaffInvitation(
         tenant_id=tenant_id,
-        email=payload.email.lower().strip(),
+        email=email_norm,
         full_name=payload.full_name.strip(),
         role=payload.role.value,
         branch_id=payload.branch_id,
@@ -159,13 +166,16 @@ def invite_employee(
         expires_at=datetime.now(timezone.utc) + timedelta(days=7),
     )
     db.add(invite)
+    db.flush()
     record_audit(db, action="EMPLOYEE_INVITED", entity_type="StaffInvitation", entity_id=invite.id, ctx=ctx, after={"email": invite.email, "role": invite.role})
     db.commit()
+    settings = get_settings()
     return {
         "invitation_id": invite.id,
         "email": invite.email,
         "role": invite.role,
         "invite_token": raw_token,
+        "invite_url": f"{settings.PUBLIC_APP_URL.rstrip('/')}/invite/{raw_token}",
         "expires_at": invite.expires_at,
     }
 
