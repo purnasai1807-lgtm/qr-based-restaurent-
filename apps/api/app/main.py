@@ -11,8 +11,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
-from app.core.database import SessionLocal, check_db_health, get_db
+from app.core.config import IS_VERCEL, get_settings
+from app.core.database import Base, SessionLocal, check_db_health, engine, get_db
 from app.core.logging import configure_logging
 from app.core.redis_store import store
 from app.core.subscriptions import ensure_default_plans
@@ -42,7 +42,16 @@ logger = logging.getLogger("dineos.api")
 async def lifespan(_app: FastAPI):
     settings = get_settings()
     configure_logging(settings.LOG_LEVEL)
-    Path(settings.LOCAL_UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
+    try:
+        Path(settings.LOCAL_UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
+    except OSError:
+        logger.warning("Upload directory %s is not writable; configure S3/Blob storage.", settings.LOCAL_UPLOAD_DIR)
+    # Auto-initialize ephemeral fallback DB on Vercel preview only if PostgreSQL DATABASE_URL is not yet configured
+    if IS_VERCEL and settings.normalized_database_url == "sqlite:////tmp/dineos.db":
+        import app.models  # noqa: F401
+
+        Base.metadata.create_all(bind=engine)
+        logger.warning("Running on ephemeral /tmp SQLite fallback on Vercel. Configure PostgreSQL DATABASE_URL for persistence.")
     db = SessionLocal()
     try:
         ensure_default_plans(db)
@@ -105,8 +114,11 @@ def create_app() -> FastAPI:
         }
 
     upload_dir = Path(settings.LOCAL_UPLOAD_DIR)
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    app.mount("/uploads", StaticFiles(directory=str(upload_dir)), name="uploads")
+    try:
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        app.mount("/uploads", StaticFiles(directory=str(upload_dir)), name="uploads")
+    except OSError:
+        logger.warning("Skipping local /uploads static mount because %s is not writable.", upload_dir)
 
     prefix = settings.API_V1_PREFIX
     for router in (

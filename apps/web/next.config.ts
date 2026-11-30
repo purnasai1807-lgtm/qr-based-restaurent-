@@ -1,7 +1,10 @@
 import type { NextConfig } from "next";
 
-const backendInternalUrl = (
-  process.env.BACKEND_INTERNAL_URL || "http://127.0.0.1:8000"
+const isVercel = Boolean(process.env.VERCEL);
+const standaloneBackendUrl = (
+  process.env.API_URL ||
+  process.env.BACKEND_INTERNAL_URL ||
+  "http://127.0.0.1:8000"
 ).replace(/\/$/, "");
 
 const nextConfig: NextConfig = {
@@ -10,22 +13,28 @@ const nextConfig: NextConfig = {
     unoptimized: true,
   },
   async rewrites() {
+    // On Vercel Services (deployments and `vercel dev`), root vercel.json routes
+    // /api/v1/*, /health*, /uploads/*, and /ws/* directly to the `api` service.
+    // Do not bake build-time localhost rewrites into the Next.js manifest on Vercel.
+    if (isVercel) {
+      return [];
+    }
     return [
       {
         source: "/api/v1/:path*",
-        destination: `${backendInternalUrl}/api/v1/:path*`,
+        destination: `${standaloneBackendUrl}/api/v1/:path*`,
       },
       {
         source: "/uploads/:path*",
-        destination: `${backendInternalUrl}/uploads/:path*`,
+        destination: `${standaloneBackendUrl}/uploads/:path*`,
       },
       {
         source: "/health",
-        destination: `${backendInternalUrl}/health`,
+        destination: `${standaloneBackendUrl}/health`,
       },
       {
         source: "/health/:path*",
-        destination: `${backendInternalUrl}/health/:path*`,
+        destination: `${standaloneBackendUrl}/health/:path*`,
       },
     ];
   },

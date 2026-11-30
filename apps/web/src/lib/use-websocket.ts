@@ -16,12 +16,14 @@ export function useRealtimeSocket(
     let socket: WebSocket | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let pingTimer: ReturnType<typeof setInterval> | null = null;
+    let failedAttempts = 0;
 
     const connect = () => {
       if (!active) return;
       try {
         socket = new WebSocket(url);
         socket.onopen = () => {
+          failedAttempts = 0;
           setConnected(true);
           pingTimer = setInterval(() => {
             if (socket?.readyState === WebSocket.OPEN) {
@@ -42,8 +44,10 @@ export function useRealtimeSocket(
         socket.onclose = () => {
           setConnected(false);
           if (pingTimer) clearInterval(pingTimer);
-          if (active) {
-            retryTimer = setTimeout(connect, 3000);
+          failedAttempts += 1;
+          // Back off and yield gracefully to HTTP polling fallback if WS is unavailable
+          if (active && failedAttempts <= 3) {
+            retryTimer = setTimeout(connect, 3000 * failedAttempts);
           }
         };
         socket.onerror = () => {

@@ -49,7 +49,7 @@ def build_engine(database_url: str) -> Engine:
 
 
 settings = get_settings()
-engine = build_engine(settings.DATABASE_URL)
+engine = build_engine(settings.normalized_database_url)
 SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False, expire_on_commit=False)
 
 
