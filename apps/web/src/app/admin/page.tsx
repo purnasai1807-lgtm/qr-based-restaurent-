@@ -90,10 +90,35 @@ export default function SaasAdminPage() {
     }
   };
 
+  const hasAdminAccess = hasPermission("saas:dashboard") || hasPermission("saas:support:manage");
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center text-slate-500">
         <Loader2 className="w-6 h-6 animate-spin mr-2 text-teal-700" /> Loading SaaS Console...
+      </div>
+    );
+  }
+
+  if (!hasAdminAccess) {
+    return (
+      <div className="min-h-screen bg-slate-50">
+        <TopNav />
+        <main className="max-w-md mx-auto px-4 py-16">
+          <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center shadow-xs space-y-4">
+            <ShieldCheck className="w-10 h-10 text-slate-400 mx-auto" />
+            <h1 className="text-xl font-extrabold text-slate-900">Platform Admin Access Required</h1>
+            <p className="text-sm text-slate-600">
+              This console is restricted to DineOS Super Admin and Support Admin accounts.
+            </p>
+            <button
+              onClick={() => router.push("/dashboard")}
+              className="w-full py-2.5 rounded-xl bg-teal-700 text-white text-sm font-bold"
+            >
+              Return to Restaurant Dashboard
+            </button>
+          </div>
+        </main>
       </div>
     );
   }

@@ -63,17 +63,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshProfile = useCallback(async () => {
     if (typeof window === "undefined") return;
     const token = window.localStorage.getItem(TOKEN_KEY);
+    const cachedUserRaw = window.localStorage.getItem(USER_KEY);
     if (!token) {
       setLoading(false);
       return;
     }
     setAccessToken(token);
+    if (cachedUserRaw) {
+      try {
+        setUser(JSON.parse(cachedUserRaw) as SessionUser);
+        setLoading(false);
+      } catch {
+        // Ignore corrupt cache and wait for /auth/me
+      }
+    }
     try {
-      const me = await apiRequest<SessionUser>(API_V1, "/auth/me", { token });
+      const me = await apiRequest<SessionUser>(API_V1, "/auth/me", { token, timeoutMs: 10000 });
       setUser(me);
       window.localStorage.setItem(USER_KEY, JSON.stringify(me));
-    } catch {
-      clearSession();
+    } catch (e: any) {
+      // Only clear session when the backend explicitly rejects the token (401).
+      // Transient cold-start / network errors should never randomly sign users out.
+      if (e?.status === 401 || !cachedUserRaw) {
+        clearSession();
+      }
     } finally {
       setLoading(false);
     }

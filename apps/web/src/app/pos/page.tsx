@@ -91,12 +91,14 @@ export default function PosPage() {
       return;
     }
     if (accessToken) {
-      apiRequest<any[]>(API_V1, "/branches", { token: accessToken }).then((b) => {
-        setBranches(b);
-        if (b.length && !branchId) setBranchId(b[0].id);
-      });
+      apiRequest<any[]>(API_V1, "/branches", { token: accessToken })
+        .then((b) => {
+          setBranches(b);
+          if (b.length) setBranchId((prev) => prev || b[0].id);
+        })
+        .catch((e: any) => setErr(e?.detail || e?.message || "Failed to load branches."));
     }
-  }, [loading, accessToken, router, branchId]);
+  }, [loading, accessToken, router]);
 
   useEffect(() => {
     loadAll();

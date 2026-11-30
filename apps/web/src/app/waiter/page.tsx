@@ -33,6 +33,7 @@ export default function WaiterPage() {
   const { accessToken, loading, user } = useAuth();
   const router = useRouter();
   const [branches, setBranches] = useState<any[]>([]);
+  const [branchesLoaded, setBranchesLoaded] = useState(false);
   const [branchId, setBranchId] = useState("");
   const [data, setData] = useState<any>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -52,6 +53,7 @@ export default function WaiterPage() {
     try {
       const res = await apiRequest<any>(API_V1, `/waiter/dashboard?branch_id=${branchId}`, { token: accessToken });
       setData(res);
+      setErr(null);
     } catch (e: any) {
       setErr(e?.detail || e?.message || "Failed to load floor dashboard.");
     }
@@ -63,12 +65,15 @@ export default function WaiterPage() {
       return;
     }
     if (accessToken) {
-      apiRequest<any[]>(API_V1, "/branches", { token: accessToken }).then((b) => {
-        setBranches(b);
-        if (b.length && !branchId) setBranchId(b[0].id);
-      });
+      apiRequest<any[]>(API_V1, "/branches", { token: accessToken })
+        .then((b) => {
+          setBranches(b);
+          if (b.length) setBranchId((prev) => prev || b[0].id);
+        })
+        .catch((e: any) => setErr(e?.detail || e?.message || "Failed to load branches."))
+        .finally(() => setBranchesLoaded(true));
     }
-  }, [loading, accessToken, router, branchId]);
+  }, [loading, accessToken, router]);
 
   useEffect(() => {
     loadDashboard();
@@ -138,13 +143,55 @@ export default function WaiterPage() {
     return all.filter((t: any) => t.status === tableFilter);
   }, [data, tableFilter]);
 
-  if (loading || !data) {
+  if (loading || (!branchesLoaded && !err) || (branches.length > 0 && !data && !err)) {
     return (
       <div className="min-h-screen bg-slate-50">
         <TopNav />
         <div className="py-24 flex items-center justify-center text-slate-500">
           <Loader2 className="w-6 h-6 animate-spin mr-2 text-teal-700" /> Loading waiter console...
         </div>
+      </div>
+    );
+  }
+
+  if (branchesLoaded && branches.length === 0) {
+    return (
+      <div className="min-h-screen bg-slate-50">
+        <TopNav />
+        <main className="max-w-md mx-auto px-4 py-16">
+          <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center shadow-xs space-y-4">
+            <h1 className="text-xl font-extrabold text-slate-900">No Branch Configured Yet</h1>
+            <p className="text-sm text-slate-600">
+              Create your first branch, floors, and tables in the Setup Wizard to start live floor operations.
+            </p>
+            <button
+              onClick={() => router.push("/onboarding")}
+              className="w-full py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold"
+            >
+              Open Setup Wizard
+            </button>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="min-h-screen bg-slate-50">
+        <TopNav />
+        <main className="max-w-md mx-auto px-4 py-16">
+          <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center shadow-xs space-y-4">
+            <h1 className="text-xl font-extrabold text-slate-900">Unable to Load Floor Console</h1>
+            <p className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-3">{err}</p>
+            <button
+              onClick={() => loadDashboard()}
+              className="w-full py-2.5 rounded-xl bg-teal-700 text-white text-sm font-bold"
+            >
+              Retry
+            </button>
+          </div>
+        </main>
       </div>
     );
   }

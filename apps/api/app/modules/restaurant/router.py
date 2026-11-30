@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.audit import record_audit
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.rbac import AuthContext, require_permissions
 from app.core.storage import save_uploaded_image
@@ -150,11 +151,61 @@ def get_onboarding_progress(
     if not r:
         raise HTTPException(status_code=404, detail="Restaurant not found.")
 
-    branch_count = db.scalar(select(func.count(Branch.id)).where(Branch.tenant_id == tenant_id, Branch.is_active.is_(True))) or 0
+    branches = list(
+        db.scalars(
+            select(Branch)
+            .where(Branch.tenant_id == tenant_id, Branch.is_active.is_(True))
+            .order_by(Branch.created_at.asc())
+        )
+    )
+    categories = list(
+        db.scalars(
+            select(MenuCategory)
+            .where(MenuCategory.tenant_id == tenant_id, MenuCategory.is_active.is_(True))
+            .order_by(MenuCategory.sort_order.asc(), MenuCategory.name.asc())
+        )
+    )
+    first_branch_id = branches[0].id if branches else None
+    floors = (
+        list(
+            db.scalars(
+                select(Floor)
+                .where(Floor.tenant_id == tenant_id, Floor.branch_id == first_branch_id, Floor.is_active.is_(True))
+                .order_by(Floor.sort_order.asc(), Floor.floor_number.asc())
+            )
+        )
+        if first_branch_id
+        else []
+    )
+    qr_rows = (
+        list(
+            db.scalars(
+                select(QrCode)
+                .where(QrCode.tenant_id == tenant_id, QrCode.branch_id == first_branch_id, QrCode.is_active.is_(True))
+                .order_by(QrCode.created_at.asc())
+            )
+        )
+        if first_branch_id
+        else []
+    )
+    tables_map = (
+        {
+            t.id: t
+            for t in db.scalars(
+                select(DiningTable).where(DiningTable.tenant_id == tenant_id, DiningTable.branch_id == first_branch_id)
+            )
+        }
+        if first_branch_id
+        else {}
+    )
+    floors_map = {f.id: f for f in floors}
+    settings = get_settings()
+
+    branch_count = len(branches)
     floor_count = db.scalar(select(func.count(Floor.id)).where(Floor.tenant_id == tenant_id, Floor.is_active.is_(True))) or 0
     table_count = db.scalar(select(func.count(DiningTable.id)).where(DiningTable.tenant_id == tenant_id, DiningTable.is_active.is_(True))) or 0
     qr_count = db.scalar(select(func.count(QrCode.id)).where(QrCode.tenant_id == tenant_id, QrCode.is_active.is_(True))) or 0
-    cat_count = db.scalar(select(func.count(MenuCategory.id)).where(MenuCategory.tenant_id == tenant_id, MenuCategory.is_active.is_(True))) or 0
+    cat_count = len(categories)
     item_count = db.scalar(select(func.count(MenuItem.id)).where(MenuItem.tenant_id == tenant_id, MenuItem.is_active.is_(True))) or 0
     staff_count = db.scalar(select(func.count(User.id)).where(User.tenant_id == tenant_id, User.is_active.is_(True))) or 0
 
@@ -176,6 +227,32 @@ def get_onboarding_progress(
         "onboarding_step": r.onboarding_step,
         "progress_percent": progress_percent,
         "ready_to_open": done_required == len(required_steps),
+        "public_app_url": settings.PUBLIC_APP_URL.rstrip("/"),
+        "restaurant": _serialize_restaurant(r),
+        "branches": [
+            {"id": b.id, "name": b.name, "code": b.code, "address": b.address, "phone": b.phone}
+            for b in branches
+        ],
+        "floors": [
+            {"id": f.id, "name": f.name, "floor_number": f.floor_number}
+            for f in floors
+        ],
+        "categories": [
+            {"id": c.id, "name": c.name, "sort_order": c.sort_order}
+            for c in categories
+        ],
+        "qr_codes": [
+            {
+                "id": q.id,
+                "table_id": q.table_id,
+                "table_code": tables_map[q.table_id].code if q.table_id in tables_map else "",
+                "table_name": tables_map[q.table_id].name if q.table_id in tables_map else "",
+                "floor_name": floors_map[q.floor_id].name if q.floor_id in floors_map else "",
+                "token": q.token,
+            }
+            for q in qr_rows
+            if q.table_id in tables_map and tables_map[q.table_id].is_active
+        ],
         "counts": {
             "branches": branch_count,
             "floors": floor_count,

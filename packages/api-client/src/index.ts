@@ -67,6 +67,7 @@ export interface ApiRequestOptions {
   sessionToken?: string | null;
   idempotencyKey?: string;
   allowOfflineQueue?: boolean;
+  timeoutMs?: number;
 }
 
 export async function apiRequest<T>(
@@ -81,6 +82,7 @@ export async function apiRequest<T>(
     sessionToken,
     idempotencyKey,
     allowOfflineQueue = false,
+    timeoutMs = 15000,
   } = options;
 
   const headers: Record<string, string> = {
@@ -119,13 +121,20 @@ export async function apiRequest<T>(
   }
 
   let response: Response;
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller && timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
     response = await fetch(`${baseUrl}${path}`, {
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: controller?.signal,
     });
-  } catch {
+  } catch (err: any) {
+    if (timer) clearTimeout(timer);
+    if (err?.name === "AbortError") {
+      throw new ApiError(408, "Request timed out while waiting for the server. Please retry.", "TIMEOUT");
+    }
     if (allowOfflineQueue && method !== "GET") {
       enqueueOfflineOperation({
         path,
@@ -141,6 +150,8 @@ export async function apiRequest<T>(
       );
     }
     throw new ApiError(0, "Unable to reach the server. Please check your internet connection.", "NETWORK_ERROR");
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 
   if (response.status === 204) {

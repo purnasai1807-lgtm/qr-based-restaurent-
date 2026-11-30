@@ -10,7 +10,7 @@ import { TopNav } from "@/components/TopNav";
 import { resolveLiveQrBaseUrl } from "@/components/QrCodeModal";
 
 export default function OnboardingPage() {
-  const { accessToken, loading, refreshProfile } = useAuth();
+  const { accessToken, loading, refreshProfile, logout } = useAuth();
   const router = useRouter();
   const [progress, setProgress] = useState<any>(null);
   const [restaurant, setRestaurant] = useState<any>(null);
@@ -21,6 +21,9 @@ export default function OnboardingPage() {
   const [qrBaseUrl, setQrBaseUrl] = useState("");
   const [activeStep, setActiveStep] = useState(1);
   const [busy, setBusy] = useState(false);
+  const [loadingWizard, setLoadingWizard] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [ephemeralDbWarning, setEphemeralDbWarning] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -44,35 +47,42 @@ export default function OnboardingPage() {
 
   const loadState = useCallback(async () => {
     if (!accessToken) return;
+    setLoadingWizard(true);
+    setLoadError(null);
     try {
-      const [prog, rest, brs, cats, originInfo] = await Promise.all([
-        apiRequest<any>(API_V1, "/restaurant/onboarding", { token: accessToken }),
-        apiRequest<any>(API_V1, "/restaurant", { token: accessToken }),
-        apiRequest<any[]>(API_V1, "/branches", { token: accessToken }),
-        apiRequest<any[]>(API_V1, "/menu/categories", { token: accessToken }),
-        apiRequest<{ public_app_url: string }>(API_V1, "/public/app-origin").catch(() => ({ public_app_url: "" })),
-      ]);
+      // Single consolidated fast request (replaces 7 separate HTTP round-trips!)
+      const prog = await apiRequest<any>(API_V1, "/restaurant/onboarding", { token: accessToken });
+      const rest = prog.restaurant || {};
       setProgress(prog);
       setRestaurant(rest);
-      setBranches(brs);
-      setCategories(cats);
-      setQrBaseUrl((prev) => prev || resolveLiveQrBaseUrl(originInfo.public_app_url));
+      setBranches(prog.branches || []);
+      setFloors(prog.floors || []);
+      setCategories(prog.categories || []);
+      setQrList(prog.qr_codes || []);
+      setQrBaseUrl((prev) => prev || resolveLiveQrBaseUrl(prog.public_app_url || ""));
       if (rest.address) setAddress(rest.address);
       if (rest.contact_phone) setPhone(rest.contact_phone);
       if (rest.gstin) setGstin(rest.gstin);
       setTaxRatePct(String((rest.default_tax_rate_bps ?? 500) / 100));
       setServiceChargePct(String((rest.service_charge_bps ?? 0) / 100));
-
-      if (brs.length > 0) {
-        const [fls, qrs] = await Promise.all([
-          apiRequest<any[]>(API_V1, `/branches/${brs[0].id}/floors`, { token: accessToken }),
-          apiRequest<any[]>(API_V1, `/branches/${brs[0].id}/qr-codes`, { token: accessToken }),
-        ]);
-        setFloors(fls);
-        setQrList(qrs);
-      }
     } catch (e: any) {
-      setErr(e?.detail || "Failed to load onboarding progress.");
+      const detail = e?.detail || e?.message || "Failed to load setup wizard.";
+      setLoadError(detail);
+      setErr(detail);
+      // Check if Vercel is running without a persistent PostgreSQL database attached
+      try {
+        const stRes = await fetch("/api/status");
+        if (stRes.ok) {
+          const st = await stRes.json();
+          if (st?.api && st.api.persistent_database === false) {
+            setEphemeralDbWarning(true);
+          }
+        }
+      } catch {
+        // ignore secondary check failure
+      }
+    } finally {
+      setLoadingWizard(false);
     }
   }, [accessToken]);
 
@@ -123,10 +133,51 @@ export default function OnboardingPage() {
     }
   };
 
-  if (loading || !progress) {
+  if (loading || (loadingWizard && !progress && !loadError)) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-slate-500">
-        <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading setup wizard...
+      <div className="min-h-screen flex items-center justify-center bg-[#f6f8fa] text-slate-500">
+        <Loader2 className="w-6 h-6 animate-spin mr-2 text-teal-700" /> Loading setup wizard...
+      </div>
+    );
+  }
+
+  if (!progress) {
+    return (
+      <div className="min-h-screen bg-[#f6f8fa]">
+        <TopNav />
+        <main className="max-w-lg mx-auto px-4 py-16">
+          <div className="bg-white rounded-3xl border border-slate-200 p-8 shadow-sm space-y-4 text-center">
+            <h1 className="text-xl font-extrabold text-slate-900">Could Not Load Setup Wizard</h1>
+            <p className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-3">
+              {loadError || "Unable to reach the server."}
+            </p>
+            {ephemeralDbWarning && (
+              <div className="text-left text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-3.5 space-y-1">
+                <div className="font-bold">Cloud Database Required on Vercel</div>
+                <p>
+                  This Vercel deployment does not have a persistent PostgreSQL database (<code>DATABASE_URL</code> / <code>POSTGRES_URL</code>) connected yet, so temporary serverless storage resets between requests. Connect a free Neon / Vercel Postgres database in your Vercel Project Storage tab and redeploy.
+                </p>
+              </div>
+            )}
+            <div className="flex gap-2.5 pt-2">
+              <button
+                onClick={() => loadState()}
+                className="flex-1 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold"
+              >
+                Retry
+              </button>
+              <button
+                onClick={async () => {
+                  await logout();
+                  router.push("/login");
+                }}
+                className="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-50"
+              >
+                Sign In Again
+              </button>
+            </div>
+          </div>
+        </main>
       </div>
     );
   }

@@ -220,8 +220,8 @@ export default function CustomerQrPage() {
       });
       window.localStorage.setItem(storageKey, res.session_token);
       setSessionToken(res.session_token);
+      setQrState((prev: any) => (prev ? { ...prev, experience: "SESSION_JOINED" } : prev));
       await fetchSessionAndMenu(res.session_token);
-      await resolveQr();
     } catch (e: any) {
       setError(e?.detail || "Could not start dining session.");
       await resolveQr();
@@ -241,8 +241,8 @@ export default function CustomerQrPage() {
       });
       window.localStorage.setItem(storageKey, res.session_token);
       setSessionToken(res.session_token);
+      setQrState((prev: any) => (prev ? { ...prev, experience: "SESSION_JOINED" } : prev));
       await fetchSessionAndMenu(res.session_token);
-      await resolveQr();
     } catch (e: any) {
       setError(e?.detail || "Invalid PIN.");
     } finally {
@@ -261,8 +261,8 @@ export default function CustomerQrPage() {
       });
       window.localStorage.setItem(storageKey, res.session_token);
       setSessionToken(res.session_token);
+      setQrState((prev: any) => (prev ? { ...prev, experience: "SESSION_JOINED" } : prev));
       await fetchSessionAndMenu(res.session_token);
-      await resolveQr();
     } catch (e: any) {
       setError(e?.detail || "Reservation verification failed.");
     } finally {

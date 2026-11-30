@@ -55,6 +55,7 @@ export default function DashboardPage() {
   const router = useRouter();
   const [tab, setTab] = useState<TabId>("analytics");
   const [branches, setBranches] = useState<any[]>([]);
+  const [branchesLoaded, setBranchesLoaded] = useState(false);
   const [branchId, setBranchId] = useState("");
   const [analyticsPeriod, setAnalyticsPeriod] = useState<"daily" | "weekly" | "monthly" | "all">("all");
   const [analytics, setAnalytics] = useState<any>(null);
@@ -126,14 +127,32 @@ export default function DashboardPage() {
     setErr(nextErr);
   }, []);
 
-  const loadTabData = useCallback(async () => {
+  // Load branches ONCE per session (avoids redundant /branches & double tab fetches)
+  const loadBranches = useCallback(async () => {
     if (!accessToken) return;
     try {
       const brs = await apiRequest<any[]>(API_V1, "/branches", { token: accessToken });
       setBranches(brs);
-      const activeBranch = branchId || brs[0]?.id || "";
-      if (activeBranch && !branchId) setBranchId(activeBranch);
+      if (brs.length) setBranchId((prev) => prev || brs[0].id);
+    } catch (e: any) {
+      setErr(e?.detail || "Failed to load branches.");
+    } finally {
+      setBranchesLoaded(true);
+    }
+  }, [accessToken]);
 
+  useEffect(() => {
+    if (!loading && !accessToken) {
+      router.push("/login");
+    } else if (accessToken) {
+      loadBranches();
+    }
+  }, [loading, accessToken, router, loadBranches]);
+
+  const loadTabData = useCallback(async () => {
+    if (!accessToken || !branchesLoaded) return;
+    const activeBranch = branchId;
+    try {
       if (tab === "analytics" && hasPermission("analytics:read")) {
         const qs = new URLSearchParams({ period: analyticsPeriod });
         if (activeBranch) qs.set("branch_id", activeBranch);
@@ -166,7 +185,7 @@ export default function DashboardPage() {
         ]);
         setCategories(cats);
         setMenuItems(items);
-        if (cats.length && !itemCatId) setItemCatId(cats[0].id);
+        if (cats.length) setItemCatId((prev) => prev || cats[0].id);
       } else if (tab === "employees" && hasPermission("employees:read")) {
         const emps = await apiRequest<any[]>(API_V1, "/employees", { token: accessToken });
         setEmployees(emps);
@@ -177,15 +196,13 @@ export default function DashboardPage() {
     } catch (e: any) {
       setErr(e?.detail || "Failed to load data.");
     }
-  }, [accessToken, branchId, tab, analyticsPeriod, hasPermission, itemCatId]);
+  }, [accessToken, branchesLoaded, branchId, tab, analyticsPeriod, hasPermission]);
 
   useEffect(() => {
-    if (!loading && !accessToken) {
-      router.push("/login");
-    } else if (accessToken) {
+    if (accessToken && branchesLoaded) {
       loadTabData();
     }
-  }, [loading, accessToken, router, loadTabData]);
+  }, [accessToken, branchesLoaded, loadTabData]);
 
   const run = async (fn: () => Promise<void>, success: string) => {
     setBusy(true);
@@ -1108,6 +1125,7 @@ export default function DashboardPage() {
                         },
                       });
                       setBranchId(created.id);
+                      await loadBranches();
                       setNewBranchName("");
                       setNewBranchCode("");
                       setNewBranchAddress("");

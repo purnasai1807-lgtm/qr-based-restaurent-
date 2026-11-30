@@ -46,12 +46,19 @@ async def lifespan(_app: FastAPI):
         Path(settings.LOCAL_UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
     except OSError:
         logger.warning("Upload directory %s is not writable; configure S3/Blob storage.", settings.LOCAL_UPLOAD_DIR)
-    # Auto-initialize ephemeral fallback DB on Vercel preview only if PostgreSQL DATABASE_URL is not yet configured
-    if IS_VERCEL and settings.normalized_database_url == "sqlite:////tmp/dineos.db":
-        import app.models  # noqa: F401
+    # Auto-initialize schema on Vercel when starting against a fresh PostgreSQL or fallback SQLite database.
+    # create_all is idempotent (CREATE TABLE IF NOT EXISTS) and ensures zero first-request UndefinedTable crashes.
+    if IS_VERCEL:
+        try:
+            import app.models  # noqa: F401
 
-        Base.metadata.create_all(bind=engine)
-        logger.warning("Running on ephemeral /tmp SQLite fallback on Vercel. Configure PostgreSQL DATABASE_URL for persistence.")
+            Base.metadata.create_all(bind=engine)
+            if not settings.is_postgres:
+                logger.warning(
+                    "Running on ephemeral /tmp SQLite fallback on Vercel. Attach PostgreSQL (DATABASE_URL / POSTGRES_URL) for persistent multi-user data."
+                )
+        except Exception as exc:
+            logger.error("Automatic schema initialization failed: %s", exc)
     db = SessionLocal()
     try:
         ensure_default_plans(db)
@@ -107,9 +114,16 @@ def create_app() -> FastAPI:
     def readiness(db: Session = Depends(get_db)):
         db_ok = check_db_health(db)
         coord = store.health_check()
+        db_mode = (
+            "postgresql"
+            if settings.is_postgres
+            else ("ephemeral_sqlite_vercel" if IS_VERCEL else "local_sqlite")
+        )
         return {
             "status": "ready" if db_ok else "unhealthy",
             "database": "ok" if db_ok else "error",
+            "database_mode": db_mode,
+            "persistent_database": settings.is_postgres or not IS_VERCEL,
             "coordination": coord,
         }
 
