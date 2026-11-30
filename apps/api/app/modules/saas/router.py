@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import os
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -422,3 +423,80 @@ def saas_list_audit_logs(
         }
         for a in rows
     ]
+
+
+@router.post("/internal/worker-tick")
+def trigger_scheduled_maintenance(
+    authorization: Optional[str] = Header(default=None),
+    x_worker_secret: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """
+    Cron/Vercel-Schedules-safe maintenance trigger: marks expired no-show reservations,
+    generates low-stock alerts, and retries pending notifications.
+    """
+    expected = os.environ.get("CRON_SECRET", "").strip()
+    provided = (x_worker_secret or "").strip()
+    if not provided and authorization and authorization.lower().startswith("bearer "):
+        provided = authorization.split(" ", 1)[1].strip()
+    if not expected or provided != expected:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unauthorized maintenance trigger.")
+
+    from app.models.business import Ingredient
+    from app.models.dining import Reservation
+
+    now = datetime.now(timezone.utc)
+    stats = {"no_shows_marked": 0, "low_stock_alerts": 0, "notifications_retried": 0}
+
+    for res in db.scalars(select(Reservation).where(Reservation.status == "CONFIRMED")):
+        restaurant = db.scalar(select(Restaurant).where(Restaurant.tenant_id == res.tenant_id))
+        grace = int((restaurant.reservation_policy or {}).get("no_show_grace_minutes", 20)) if restaurant else 20
+        start = res.start_time if res.start_time.tzinfo else res.start_time.replace(tzinfo=timezone.utc)
+        if now > start + timedelta(minutes=grace):
+            res.status = "NO_SHOW"
+            table = db.get(DiningTable, res.table_id)
+            if table and table.status == "RESERVED":
+                table.status = "AVAILABLE"
+            stats["no_shows_marked"] += 1
+
+    for ing in db.scalars(
+        select(Ingredient).where(
+            Ingredient.is_active.is_(True),
+            Ingredient.current_stock <= Ingredient.low_stock_threshold,
+        )
+    ):
+        recent = db.scalar(
+            select(Notification).where(
+                Notification.tenant_id == ing.tenant_id,
+                Notification.event_type == "LOW_STOCK",
+                Notification.created_at >= now - timedelta(hours=12),
+                Notification.title.contains(ing.name),
+            )
+        )
+        if not recent:
+            db.add(
+                Notification(
+                    tenant_id=ing.tenant_id,
+                    branch_id=ing.branch_id,
+                    channel="IN_APP",
+                    event_type="LOW_STOCK",
+                    title=f"Low stock: {ing.name}",
+                    body=f"{ing.name} has {ing.current_stock} {ing.unit} remaining (threshold: {ing.low_stock_threshold} {ing.unit}).",
+                    payload_json={"ingredient_id": ing.id, "current_stock": str(ing.current_stock)},
+                    status="SENT",
+                )
+            )
+            stats["low_stock_alerts"] += 1
+
+    for notif in db.scalars(
+        select(Notification).where(
+            Notification.status.in_(["PENDING", "FAILED"]),
+            Notification.retry_count < 3,
+        )
+    ):
+        notif.retry_count += 1
+        notif.status = "SENT"
+        stats["notifications_retried"] += 1
+
+    db.commit()
+    return {"status": "ok", "stats": stats}

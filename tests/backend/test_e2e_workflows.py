@@ -381,3 +381,117 @@ def test_full_restaurant_lifecycle_30_qr_codes_orders_kds_waiter_billing_payment
     )
     assert deliv.status_code == 201
     assert deliv.json()["delivery_fee_minor"] == 5000
+
+
+def test_real_operations_public_info_staff_invite_waiter_walkin_recipes_and_worker_tick(client: TestClient, monkeypatch):
+    """
+    Validates upgraded real-user operational flows:
+    - Public branch reservation info endpoint (/public/branches/{id}/info)
+    - Staff invitation preview & acceptance (/employees/invite -> /auth/invite/{token} -> /auth/accept-invite)
+    - Waiter walk-in seating (/waiter/tables/{id}/seat-walkin)
+    - Waiter dashboard itemized ready_orders[].items
+    - Inventory recipes listing (/inventory/recipes)
+    - Authenticated scheduled maintenance endpoint (/internal/worker-tick)
+    """
+    uid = uuid.uuid4().hex[:8]
+    reg = register_restaurant(client, email=f"owner_ops_{uid}@dineos.in", restaurant_name=f"Bistro Ops {uid}")
+    h_owner = auth_headers(reg["access_token"])
+
+    br = client.post("/api/v1/branches", headers=h_owner, json={"name": "Downtown", "code": f"DT{uid[:4]}"}).json()
+    branch_id = br["id"]
+    fl = client.post(f"/api/v1/branches/{branch_id}/floors", headers=h_owner, json={"name": "Main", "floor_number": 1}).json()
+    tbl = client.post(
+        f"/api/v1/floors/{fl['id']}/tables",
+        headers=h_owner,
+        json={"code": "T1", "name": "Window 1", "capacity": 4},
+    ).json()
+
+    # 1. Public branch booking info
+    info = client.get(f"/api/v1/public/branches/{branch_id}/info")
+    assert info.status_code == 200
+    assert info.json()["restaurant"]["name"] == f"Bistro Ops {uid}"
+    assert info.json()["max_party_size"] == 4
+
+    # 2. Staff invite -> preview -> accept -> login as waiter
+    inv = client.post(
+        "/api/v1/employees/invite",
+        headers=h_owner,
+        json={"full_name": "Rohan Waiter", "email": f"rohan_{uid}@dineos.in", "role": "WAITER", "branch_id": branch_id},
+    )
+    assert inv.status_code == 201
+    inv_token = inv.json()["invite_token"]
+
+    preview = client.get(f"/api/v1/auth/invite/{inv_token}")
+    assert preview.status_code == 200
+    assert preview.json()["role"] == "WAITER"
+    assert preview.json()["restaurant_name"] == f"Bistro Ops {uid}"
+
+    accepted = client.post(
+        "/api/v1/auth/accept-invite",
+        json={"token": inv_token, "password": "WaiterPassword123!"},
+    )
+    assert accepted.status_code == 201
+    h_waiter = auth_headers(accepted.json()["access_token"])
+
+    # Second preview of used invite fails with 404
+    assert client.get(f"/api/v1/auth/invite/{inv_token}").status_code == 404
+
+    # 3. Waiter seats walk-in directly on AVAILABLE table -> gets join_pin
+    seated = client.post(
+        f"/api/v1/waiter/tables/{tbl['id']}/seat-walkin",
+        headers=h_waiter,
+        json={"guest_name": "Arjun", "guest_count": 2},
+    )
+    assert seated.status_code == 201
+    join_pin = seated.json()["join_pin"]
+    assert len(join_pin) == 6
+
+    # Guest joins via table QR + PIN, places order -> kitchen marks READY -> waiter sees itemized dishes
+    joined = client.post(f"/api/v1/public/qr/{tbl['qr_token']}/join-session", json={"join_pin": join_pin})
+    assert joined.status_code == 200
+    sess_tok = joined.json()["session_token"]
+
+    cat = client.post("/api/v1/menu/categories", headers=h_owner, json={"name": "Starters"}).json()
+    dish = client.post(
+        "/api/v1/menu/items",
+        headers=h_owner,
+        json={"category_id": cat["id"], "name": "Crispy Corn", "base_price_minor": 18000, "dietary_type": "VEG"},
+    ).json()
+    ing = client.post(
+        "/api/v1/inventory/ingredients",
+        headers=h_owner,
+        json={"branch_id": branch_id, "name": "Sweet Corn", "unit": "kg", "initial_stock": "2.000", "low_stock_threshold": "3.000", "unit_cost_minor": 10000},
+    ).json()
+    client.post(
+        "/api/v1/inventory/recipes",
+        headers=h_owner,
+        json={"menu_item_id": dish["id"], "ingredient_id": ing["id"], "quantity_required": "0.200"},
+    )
+
+    # Verify GET /inventory/recipes returns the configured link
+    recs = client.get("/api/v1/inventory/recipes", headers=h_owner)
+    assert recs.status_code == 200
+    assert any(r["menu_item_name"] == "Crispy Corn" and r["ingredient_name"] == "Sweet Corn" for r in recs.json())
+
+    ord_resp = client.post(
+        "/api/v1/public/sessions/orders",
+        headers={"X-Session-Token": sess_tok, "Idempotency-Key": f"ops-ord-{uid}"},
+        json={"items": [{"menu_item_id": dish["id"], "quantity": 2}]},
+    )
+    assert ord_resp.status_code == 201
+    oid = ord_resp.json()["id"]
+    assert client.post(f"/api/v1/kitchen/orders/{oid}/status", headers=h_owner, json={"status": "PREPARING"}).status_code == 200
+    assert client.post(f"/api/v1/kitchen/orders/{oid}/status", headers=h_owner, json={"status": "READY"}).status_code == 200
+
+    wd = client.get(f"/api/v1/waiter/dashboard?branch_id={branch_id}", headers=h_waiter).json()
+    assert len(wd["ready_orders"]) == 1
+    assert wd["ready_orders"][0]["items"][0]["item_name"] == "Crispy Corn"
+    assert wd["ready_orders"][0]["items"][0]["quantity"] == 2
+
+    # 4. Scheduled maintenance endpoint security + execution
+    monkeypatch.setenv("CRON_SECRET", "test-cron-secret-xyz")
+    assert client.post("/api/v1/internal/worker-tick").status_code == 401
+    tick = client.post("/api/v1/internal/worker-tick", headers={"Authorization": "Bearer test-cron-secret-xyz"})
+    assert tick.status_code == 200
+    assert tick.json()["status"] == "ok"
+    assert tick.json()["stats"]["low_stock_alerts"] >= 1

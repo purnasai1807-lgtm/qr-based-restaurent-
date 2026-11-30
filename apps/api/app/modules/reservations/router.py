@@ -232,6 +232,43 @@ def _serialize_reservation(r: Reservation, table: Optional[DiningTable] = None) 
     }
 
 
+@router.get("/public/branches/{branch_id}/info")
+def get_public_branch_info(branch_id: str, db: Session = Depends(get_db)):
+    branch = db.scalar(select(Branch).where(Branch.id == branch_id, Branch.is_active.is_(True)))
+    if not branch:
+        raise HTTPException(status_code=404, detail="Branch not found.")
+    restaurant = db.scalar(select(Restaurant).where(Restaurant.tenant_id == branch.tenant_id, Restaurant.is_active.is_(True)))
+    if not restaurant:
+        raise HTTPException(status_code=404, detail="Restaurant is not active.")
+    tables = list(
+        db.scalars(
+            select(DiningTable).where(
+                DiningTable.branch_id == branch.id,
+                DiningTable.is_active.is_(True),
+                DiningTable.status != TableStatus.OUT_OF_SERVICE.value,
+            )
+        )
+    )
+    max_cap = max((t.capacity for t in tables), default=0)
+    return {
+        "branch": {
+            "id": branch.id,
+            "name": branch.name,
+            "address": branch.address or restaurant.address,
+            "phone": branch.phone or restaurant.contact_phone,
+            "operating_hours": branch.operating_hours,
+        },
+        "restaurant": {
+            "name": restaurant.name,
+            "logo_url": restaurant.logo_url,
+            "brand_primary_color": restaurant.brand_primary_color,
+            "timezone": restaurant.timezone,
+        },
+        "max_party_size": max_cap,
+        "total_active_tables": len(tables),
+    }
+
+
 @router.post("/public/branches/{branch_id}/reservations", status_code=status.HTTP_201_CREATED)
 def public_create_reservation(branch_id: str, payload: CreateReservationRequest, db: Session = Depends(get_db)):
     branch = db.scalar(select(Branch).where(Branch.id == branch_id, Branch.is_active.is_(True)))

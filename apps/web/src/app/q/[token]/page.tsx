@@ -10,10 +10,12 @@ import {
   CheckCircle2,
   ChefHat,
   Clock,
+  Globe,
   KeyRound,
   Loader2,
   Minus,
   Plus,
+  Printer,
   Receipt,
   Search,
   ShoppingBag,
@@ -22,6 +24,7 @@ import {
   Utensils,
 } from "lucide-react";
 import { API_V1, getWsBaseUrl } from "@/lib/config";
+import { t, type SupportedLocale } from "@/lib/i18n";
 import { useRealtimeSocket } from "@/lib/use-websocket";
 
 interface CartLine {
@@ -39,10 +42,57 @@ interface CartLine {
   special_instructions: string;
 }
 
+const ORDER_STEPS = ["PLACED", "ACCEPTED", "PREPARING", "READY", "SERVED"] as const;
+
+function DietaryBadge({ type }: { type: string }) {
+  const isNonVeg = type === "NON_VEG";
+  const isEgg = type === "EGGETARIAN";
+  const border = isNonVeg ? "border-rose-600" : isEgg ? "border-amber-600" : "border-emerald-600";
+  const dot = isNonVeg ? "bg-rose-600" : isEgg ? "bg-amber-600" : "bg-emerald-600";
+  return (
+    <span
+      title={type.replaceAll("_", " ")}
+      className={`w-4 h-4 rounded-[4px] border-2 ${border} inline-flex items-center justify-center shrink-0`}
+    >
+      <span className={`w-2 h-2 rounded-full ${dot}`} />
+    </span>
+  );
+}
+
+function OrderStepper({ status }: { status: string }) {
+  if (status === "CANCELLED" || status === "REJECTED") {
+    return (
+      <div className="px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+        Order {status}
+      </div>
+    );
+  }
+  const normalized = status === "COMPLETED" ? "SERVED" : status;
+  const activeIdx = Math.max(0, ORDER_STEPS.indexOf(normalized as any));
+  return (
+    <div className="pt-2">
+      <div className="grid grid-cols-5 gap-1">
+        {ORDER_STEPS.map((st, idx) => {
+          const done = idx <= activeIdx;
+          return (
+            <div key={st} className="space-y-1 text-center">
+              <div className={`h-1.5 rounded-full ${done ? "bg-teal-600" : "bg-slate-200"}`} />
+              <div className={`text-[10px] font-bold ${done ? "text-teal-800" : "text-slate-400"}`}>
+                {st === "PREPARING" ? "Cooking" : st.charAt(0) + st.slice(1).toLowerCase()}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function CustomerQrPage() {
   const params = useParams<{ token: string }>();
   const qrToken = params?.token || "";
 
+  const [locale, setLocale] = useState<SupportedLocale>("en");
   const [loading, setLoading] = useState(true);
   const [qrState, setQrState] = useState<any>(null);
   const [sessionToken, setSessionToken] = useState<string | null>(null);
@@ -53,6 +103,7 @@ export default function CustomerQrPage() {
   // Search & filter
   const [search, setSearch] = useState("");
   const [dietFilter, setDietFilter] = useState<string>("ALL");
+  const [selectedCatId, setSelectedCatId] = useState<string>("ALL");
 
   // Cart & Customization modal
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -129,6 +180,7 @@ export default function CustomerQrPage() {
         sessionToken: savedTok,
       });
       setQrState(res);
+      if (res.restaurant?.language === "hi") setLocale("hi");
       if (res.experience === "SESSION_JOINED" && savedTok) {
         setSessionToken(savedTok);
         await fetchSessionAndMenu(savedTok);
@@ -164,7 +216,7 @@ export default function CustomerQrPage() {
     try {
       const res = await apiRequest<{ session_token: string }>(API_V1, `/public/qr/${qrToken}/start-session`, {
         method: "POST",
-        body: { guest_count: guestCount, guest_name: guestName || undefined },
+        body: { guest_count: guestCount, guest_name: guestName.trim() || undefined },
       });
       window.localStorage.setItem(storageKey, res.session_token);
       setSessionToken(res.session_token);
@@ -283,7 +335,7 @@ export default function CustomerQrPage() {
             addon_ids: l.addon_ids,
             special_instructions: l.special_instructions || undefined,
           })),
-          special_instructions: orderNote || undefined,
+          special_instructions: orderNote.trim() || undefined,
         },
       });
       setCart([]);
@@ -311,7 +363,7 @@ export default function CustomerQrPage() {
       if (type === "BILL_REQUEST") {
         setBillRequested(true);
         await fetchSessionAndMenu(sessionToken);
-        showToast("Waiter notified for bill & payment. Your receipt will appear here once paid.");
+        showToast("Waiter notified for payment. Your receipt will appear automatically once paid.");
       } else {
         showToast("Staff has been notified!");
       }
@@ -330,7 +382,7 @@ export default function CustomerQrPage() {
       await apiRequest(API_V1, "/public/sessions/feedback", {
         method: "POST",
         sessionToken,
-        body: { rating, comment: fbComment || undefined },
+        body: { rating, comment: fbComment.trim() || undefined },
       });
       setFbDone(true);
       showToast("Thank you for your feedback!");
@@ -343,7 +395,7 @@ export default function CustomerQrPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 text-slate-600 gap-3">
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#f6f8fa] text-slate-600 gap-3">
         <Loader2 className="w-8 h-8 animate-spin text-teal-700" />
         <p className="text-sm font-medium">Loading your table...</p>
       </div>
@@ -352,10 +404,10 @@ export default function CustomerQrPage() {
 
   if (!qrState) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
-        <div className="max-w-sm w-full bg-white rounded-2xl border border-slate-200 p-6 text-center shadow-sm">
+      <div className="min-h-screen flex items-center justify-center bg-[#f6f8fa] p-6">
+        <div className="max-w-sm w-full bg-white rounded-3xl border border-slate-200 p-8 text-center shadow-sm">
           <AlertTriangle className="w-10 h-10 text-amber-500 mx-auto mb-3" />
-          <h1 className="text-lg font-bold text-slate-900">QR Code Unavailable</h1>
+          <h1 className="text-lg font-extrabold text-slate-900">QR Code Unavailable</h1>
           <p className="text-sm text-slate-600 mt-2">{error || "Please ask restaurant staff for assistance."}</p>
         </div>
       </div>
@@ -368,13 +420,21 @@ export default function CustomerQrPage() {
   // Pre-session gate screens
   if (!sessionToken || !sessionData) {
     return (
-      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="p-6 text-white text-center" style={{ backgroundColor: brandColor }}>
-            <div className="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center mx-auto mb-3">
-              <Utensils className="w-6 h-6" />
-            </div>
-            <h1 className="text-2xl font-bold">{qrState.restaurant.name}</h1>
+      <div className="min-h-screen bg-[#f6f8fa] flex flex-col items-center justify-center p-4">
+        <div className="max-w-md w-full bg-white rounded-3xl border border-slate-200 shadow-lg shadow-slate-900/5 overflow-hidden">
+          <div className="p-7 text-white text-center" style={{ backgroundColor: brandColor }}>
+            {qrState.restaurant.logo_url ? (
+              <img
+                src={qrState.restaurant.logo_url}
+                alt={qrState.restaurant.name}
+                className="w-16 h-16 rounded-2xl object-cover mx-auto mb-3 border-2 border-white/30 shadow-md"
+              />
+            ) : (
+              <div className="w-14 h-14 rounded-2xl bg-white/20 flex items-center justify-center mx-auto mb-3">
+                <Utensils className="w-7 h-7" />
+              </div>
+            )}
+            <h1 className="text-2xl font-extrabold tracking-tight">{qrState.restaurant.name}</h1>
             <p className="text-sm text-white/90 mt-1">
               {qrState.branch.name} · {qrState.floor.name} · <strong>{qrState.table.name}</strong>
             </p>
@@ -382,39 +442,39 @@ export default function CustomerQrPage() {
 
           <div className="p-6 space-y-5">
             {error && (
-              <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm">
+              <div role="alert" className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-sm">
                 {error}
               </div>
             )}
 
             {qrState.experience === "READY_TO_START" && (
-              <div className="space-y-4">
+              <div className="space-y-5">
                 <div className="text-center">
-                  <span className="inline-block px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold">
-                    Table Ready
+                  <span className="inline-block px-3.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold">
+                    Table {qrState.table.code} Ready
                   </span>
                   <p className="text-sm text-slate-600 mt-2">
-                    Welcome! Browse our digital menu and order directly from your phone.
+                    Welcome! Browse our digital menu and order straight from your phone.
                   </p>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 uppercase mb-1.5">
-                    How many guests?
+                  <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider text-center mb-2">
+                    Number of Guests
                   </label>
-                  <div className="flex items-center justify-center gap-4">
+                  <div className="flex items-center justify-center gap-5">
                     <button
                       type="button"
                       onClick={() => setGuestCount((c) => Math.max(1, c - 1))}
-                      className="w-11 h-11 rounded-full border border-slate-300 flex items-center justify-center"
+                      className="w-11 h-11 rounded-full border border-slate-300 hover:bg-slate-50 flex items-center justify-center"
                       aria-label="Decrease guests"
                     >
                       <Minus className="w-4 h-4" />
                     </button>
-                    <span className="text-2xl font-bold w-10 text-center">{guestCount}</span>
+                    <span className="text-3xl font-extrabold font-mono w-12 text-center text-slate-900">{guestCount}</span>
                     <button
                       type="button"
                       onClick={() => setGuestCount((c) => Math.min(qrState.table.capacity || 20, c + 1))}
-                      className="w-11 h-11 rounded-full border border-slate-300 flex items-center justify-center"
+                      className="w-11 h-11 rounded-full border border-slate-300 hover:bg-slate-50 flex items-center justify-center"
                       aria-label="Increase guests"
                     >
                       <Plus className="w-4 h-4" />
@@ -422,13 +482,13 @@ export default function CustomerQrPage() {
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">
+                  <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">
                     Your Name (Optional)
                   </label>
                   <input
                     value={guestName}
                     onChange={(e) => setGuestName(e.target.value)}
-                    placeholder="Guest"
+                    placeholder="Enter your name"
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
                   />
                 </div>
@@ -436,10 +496,10 @@ export default function CustomerQrPage() {
                   onClick={handleStartSession}
                   disabled={busy}
                   style={{ backgroundColor: brandColor }}
-                  className="w-full py-3.5 rounded-xl text-white font-bold text-base shadow-sm flex items-center justify-center gap-2"
+                  className="w-full py-3.5 rounded-2xl text-white font-bold text-base shadow-md flex items-center justify-center gap-2"
                 >
                   {busy && <Loader2 className="w-5 h-5 animate-spin" />}
-                  Start Dining &amp; View Menu
+                  {t("start_dining", locale)}
                 </button>
               </div>
             )}
@@ -458,13 +518,13 @@ export default function CustomerQrPage() {
                     required
                     value={reservationCode}
                     onChange={(e) => setReservationCode(e.target.value)}
-                    placeholder="e.g. RSV-ABC123"
+                    placeholder="e.g. RSV-XXXXXX"
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm uppercase text-center font-mono"
                   />
                   <button
                     type="submit"
                     disabled={busy}
-                    className="w-full py-3 rounded-xl bg-slate-900 text-white font-semibold text-sm"
+                    className="w-full py-3 rounded-xl bg-slate-900 text-white font-bold text-sm"
                   >
                     Verify Reservation &amp; Check In
                   </button>
@@ -490,7 +550,7 @@ export default function CustomerQrPage() {
                   type="submit"
                   disabled={busy}
                   style={{ backgroundColor: brandColor }}
-                  className="w-full py-3 rounded-xl text-white font-semibold text-sm"
+                  className="w-full py-3 rounded-xl text-white font-bold text-sm"
                 >
                   Join Table Session
                 </button>
@@ -498,7 +558,7 @@ export default function CustomerQrPage() {
             )}
 
             {qrState.experience === "TABLE_CLEANING" && (
-              <div className="p-4 rounded-2xl bg-slate-100 text-slate-700 text-center text-sm">
+              <div className="p-5 rounded-2xl bg-slate-100 text-slate-700 text-center text-sm">
                 <Sparkles className="w-8 h-8 mx-auto mb-2 text-slate-500" />
                 {qrState.message}
               </div>
@@ -509,54 +569,71 @@ export default function CustomerQrPage() {
     );
   }
 
-  // Active Dining Mobile-First Interface (No customer payment section; receipt displays ONLY after payment by waiter)
+  // Active Dining Mobile-First Interface (No customer payment section; receipt displays ONLY after waiter completes payment)
   const isPaid = Boolean(sessionData.receipt_available || sessionData.bill?.status === "PAID");
-  const filteredCategories = (menu?.categories || []).map((cat: any) => ({
-    ...cat,
-    items: (cat.items || []).filter((it: any) => {
-      const matchDiet = dietFilter === "ALL" || it.dietary_type === dietFilter;
-      const matchQ =
-        !search.trim() ||
-        it.name.toLowerCase().includes(search.toLowerCase()) ||
-        (it.description || "").toLowerCase().includes(search.toLowerCase());
-      return matchDiet && matchQ;
-    }),
-  }));
+  const allCategories = menu?.categories || [];
+  const filteredCategories = allCategories
+    .filter((cat: any) => selectedCatId === "ALL" || cat.id === selectedCatId)
+    .map((cat: any) => ({
+      ...cat,
+      items: (cat.items || []).filter((it: any) => {
+        const matchDiet = dietFilter === "ALL" || it.dietary_type === dietFilter;
+        const matchQ =
+          !search.trim() ||
+          it.name.toLowerCase().includes(search.toLowerCase()) ||
+          (it.description || "").toLowerCase().includes(search.toLowerCase());
+        return matchDiet && matchQ;
+      }),
+    }));
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-24 max-w-xl mx-auto shadow-sm bg-white relative">
+    <div className="min-h-screen bg-white pb-32 max-w-xl mx-auto shadow-sm relative">
       {/* Sticky Brand Header */}
-      <header className="sticky top-0 z-20 text-white px-4 py-3.5 shadow-sm" style={{ backgroundColor: brandColor }}>
+      <header className="sticky top-0 z-20 text-white px-4 py-3.5 shadow-sm no-print" style={{ backgroundColor: brandColor }}>
         <div className="flex items-center justify-between gap-2">
-          <div>
-            <h1 className="font-bold text-base leading-tight">{qrState.restaurant.name}</h1>
-            <p className="text-xs text-white/85">
-              {qrState.table.name} ({qrState.table.code}) · Table PIN: <strong className="font-mono">{sessionData.join_pin}</strong>
-            </p>
+          <div className="flex items-center gap-2.5 min-w-0">
+            {qrState.restaurant.logo_url && (
+              <img
+                src={qrState.restaurant.logo_url}
+                alt={qrState.restaurant.name}
+                className="w-9 h-9 rounded-xl object-cover border border-white/30 shrink-0"
+              />
+            )}
+            <div className="min-w-0">
+              <h1 className="font-extrabold text-base leading-tight truncate">{qrState.restaurant.name}</h1>
+              <p className="text-xs text-white/90 truncate">
+                {qrState.table.name} ({qrState.table.code}) · PIN:{" "}
+                <strong className="font-mono">{sessionData.join_pin}</strong>
+              </p>
+            </div>
           </div>
-          <div className="flex items-center gap-1.5">
-            <span
-              className={`w-2 h-2 rounded-full ${wsConnected ? "bg-emerald-300" : "bg-amber-300"}`}
-              title={wsConnected ? "Live updates connected" : "Reconnecting"}
-            />
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setLocale((l) => (l === "en" ? "hi" : "en"))}
+              className="px-2 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-[11px] font-bold inline-flex items-center gap-1"
+              title="Switch Language"
+            >
+              <Globe className="w-3.5 h-3.5" /> {locale === "en" ? "हिं" : "EN"}
+            </button>
             <button
               onClick={() => handleServiceRequest("CALL_WAITER")}
               disabled={busy}
-              className="px-3 py-1.5 rounded-full bg-white/20 hover:bg-white/30 text-xs font-semibold inline-flex items-center gap-1"
+              className="px-3 py-1.5 rounded-full bg-white/20 hover:bg-white/30 text-xs font-bold inline-flex items-center gap-1"
             >
-              <Bell className="w-3.5 h-3.5" /> Waiter
+              <Bell className="w-3.5 h-3.5" /> {t("request_waiter", locale)}
             </button>
           </div>
         </div>
       </header>
 
       {toast && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-slate-900 text-white text-xs font-semibold shadow-lg text-center">
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-slate-900 text-white text-xs font-bold shadow-lg text-center no-print">
           {toast}
         </div>
       )}
       {error && (
-        <div className="m-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+        <div className="m-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs no-print">
           {error}
         </div>
       )}
@@ -564,31 +641,33 @@ export default function CustomerQrPage() {
       {/* TAB 1: MENU */}
       {tab === "menu" && (
         <div className="p-4 space-y-4">
-          <div className="flex items-center gap-2 bg-slate-100 rounded-xl px-3 py-2.5">
+          <div className="flex items-center gap-2 bg-slate-100 rounded-2xl px-3.5 py-2.5">
             <Search className="w-4 h-4 text-slate-400" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search dishes..."
+              placeholder="Search dishes, ingredients..."
               className="flex-1 bg-transparent text-sm outline-none"
             />
           </div>
 
+          {/* Dietary Filters */}
           {qrState.restaurant.veg_filter_enabled && (
-            <div className="flex gap-2 overflow-x-auto pb-1">
+            <div className="flex gap-2 overflow-x-auto pb-0.5">
               {[
                 { id: "ALL", label: "All" },
-                { id: "VEG", label: "🟢 Veg" },
-                { id: "NON_VEG", label: "🔴 Non-Veg" },
-                { id: "VEGAN", label: "🌱 Vegan" },
+                { id: "VEG", label: "Veg" },
+                { id: "NON_VEG", label: "Non-Veg" },
+                { id: "EGGETARIAN", label: "Egg" },
+                { id: "VEGAN", label: "Vegan" },
               ].map((f) => (
                 <button
                   key={f.id}
                   onClick={() => setDietFilter(f.id)}
-                  className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition ${
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap border ${
                     dietFilter === f.id
                       ? "bg-slate-900 text-white border-slate-900"
-                      : "bg-white text-slate-700 border-slate-200"
+                      : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
                   }`}
                 >
                   {f.label}
@@ -597,65 +676,104 @@ export default function CustomerQrPage() {
             </div>
           )}
 
+          {/* Category Jump Chips */}
+          {allCategories.length > 1 && (
+            <div className="flex gap-2 overflow-x-auto pb-1 border-b border-slate-100">
+              <button
+                onClick={() => setSelectedCatId("ALL")}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap ${
+                  selectedCatId === "ALL" ? "bg-teal-50 text-teal-800 border border-teal-200" : "text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                All Menu
+              </button>
+              {allCategories.map((c: any) => (
+                <button
+                  key={c.id}
+                  onClick={() => setSelectedCatId(c.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap ${
+                    selectedCatId === c.id ? "bg-teal-50 text-teal-800 border border-teal-200" : "text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  {c.name}
+                </button>
+              ))}
+            </div>
+          )}
+
           {filteredCategories.every((c: any) => c.items.length === 0) ? (
-            <div className="text-center py-12 text-slate-500 text-sm">
-              No matching menu items found.
+            <div className="text-center py-14 text-slate-500 text-sm">
+              {allCategories.length === 0
+                ? "Menu items are being prepared by the restaurant."
+                : "No matching menu items found."}
             </div>
           ) : (
             filteredCategories.map(
               (cat: any) =>
                 cat.items.length > 0 && (
                   <section key={cat.id} className="space-y-3">
-                    <h2 className="font-bold text-slate-900 text-base pt-2 border-t border-slate-100 first:border-t-0">
-                      {cat.name}
-                    </h2>
+                    <div className="flex items-center justify-between pt-2">
+                      <h2 className="font-extrabold text-slate-900 text-base">{cat.name}</h2>
+                      <span className="text-xs text-slate-400 font-medium">{cat.items.length} items</span>
+                    </div>
                     <div className="space-y-3">
                       {cat.items.map((item: any) => (
                         <div
                           key={item.id}
                           className={`p-3.5 rounded-2xl border flex items-start justify-between gap-3 ${
-                            item.is_available ? "bg-white border-slate-200" : "bg-slate-50 border-slate-200 opacity-60"
+                            item.is_available
+                              ? "bg-white border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+                              : "bg-slate-50 border-slate-200 opacity-60"
                           }`}
                         >
                           <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span
-                                className={`w-2.5 h-2.5 rounded-full ${
-                                  item.dietary_type === "NON_VEG" ? "bg-rose-600" : "bg-emerald-600"
-                                }`}
-                              />
-                              <h3 className="font-semibold text-slate-900 text-sm">{item.name}</h3>
+                            <div className="flex items-center gap-2">
+                              <DietaryBadge type={item.dietary_type} />
+                              <h3 className="font-bold text-slate-900 text-sm leading-snug">{item.name}</h3>
                             </div>
                             {item.description && (
-                              <p className="text-xs text-slate-500 mt-1 line-clamp-2">{item.description}</p>
+                              <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">{item.description}</p>
                             )}
-                            <div className="mt-2 flex items-center gap-3 text-xs">
-                              <span className="font-bold text-slate-900 text-sm">
+                            <div className="mt-2.5 flex flex-wrap items-center gap-2.5 text-xs">
+                              <span className="font-extrabold font-mono text-slate-900 text-sm">
                                 {formatMinorCurrency(item.base_price_minor, currency)}
                               </span>
                               <span className="text-slate-400">~{item.prep_time_minutes} min</span>
+                              {(item.variants?.length > 0 || item.addons?.length > 0) && (
+                                <span className="text-[11px] text-teal-700 font-semibold">Customizable</span>
+                              )}
                               {!item.is_available && (
-                                <span className="text-rose-600 font-semibold">Out of stock</span>
+                                <span className="text-rose-600 font-bold">Out of stock</span>
                               )}
                             </div>
                           </div>
-                          <button
-                            disabled={!item.is_available}
-                            onClick={() => {
-                              if (item.variants?.length > 0 || item.addons?.length > 0) {
-                                setCustomizingItem(item);
-                                setSelVariantId(item.variants?.find((v: any) => v.is_default)?.id || item.variants?.[0]?.id);
-                                setSelAddonIds([]);
-                                setItemNote("");
-                              } else {
-                                addItemToCart(item);
-                              }
-                            }}
-                            style={{ backgroundColor: item.is_available ? brandColor : undefined }}
-                            className="px-4 py-2 rounded-xl text-white disabled:bg-slate-300 text-xs font-bold shrink-0 min-h-[40px]"
-                          >
-                            + Add
-                          </button>
+
+                          <div className="flex flex-col items-center gap-2 shrink-0">
+                            {item.image_url && (
+                              <img
+                                src={item.image_url}
+                                alt={item.name}
+                                className="w-20 h-20 rounded-xl object-cover border border-slate-200"
+                              />
+                            )}
+                            <button
+                              disabled={!item.is_available}
+                              onClick={() => {
+                                if (item.variants?.length > 0 || item.addons?.length > 0) {
+                                  setCustomizingItem(item);
+                                  setSelVariantId(item.variants?.find((v: any) => v.is_default)?.id || item.variants?.[0]?.id);
+                                  setSelAddonIds([]);
+                                  setItemNote("");
+                                } else {
+                                  addItemToCart(item);
+                                }
+                              }}
+                              style={{ backgroundColor: item.is_available ? brandColor : undefined }}
+                              className="px-4 py-2 rounded-xl text-white disabled:bg-slate-300 text-xs font-bold min-h-[38px] min-w-[78px] shadow-sm"
+                            >
+                              + Add
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -669,10 +787,18 @@ export default function CustomerQrPage() {
       {/* TAB 2: CART */}
       {tab === "cart" && (
         <div className="p-4 space-y-4">
-          <h2 className="font-bold text-lg text-slate-900">Your Cart</h2>
+          <h2 className="font-extrabold text-lg text-slate-900">{t("cart", locale)}</h2>
           {cart.length === 0 ? (
-            <div className="py-12 text-center text-slate-500 text-sm">
-              Your cart is empty. Browse the menu to add dishes!
+            <div className="py-14 text-center space-y-3">
+              <ShoppingBag className="w-10 h-10 text-slate-300 mx-auto" />
+              <p className="text-slate-500 text-sm">Your cart is empty. Browse the menu to add dishes!</p>
+              <button
+                onClick={() => setTab("menu")}
+                style={{ backgroundColor: brandColor }}
+                className="px-5 py-2.5 rounded-xl text-white text-xs font-bold"
+              >
+                Browse Menu
+              </button>
             </div>
           ) : (
             <>
@@ -680,9 +806,9 @@ export default function CustomerQrPage() {
                 {cart.map((line) => {
                   const unit = line.base_price_minor + line.variant_delta_minor + line.addons_total_minor;
                   return (
-                    <div key={line.key} className="p-3.5 rounded-2xl border border-slate-200 flex items-center justify-between gap-3">
+                    <div key={line.key} className="p-4 rounded-2xl border border-slate-200 flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="font-semibold text-sm text-slate-900">{line.name}</div>
+                        <div className="font-bold text-sm text-slate-900">{line.name}</div>
                         {line.variant_name && <div className="text-xs text-slate-500">Variant: {line.variant_name}</div>}
                         {line.addon_names.length > 0 && (
                           <div className="text-xs text-slate-500">Add-ons: {line.addon_names.join(", ")}</div>
@@ -690,7 +816,7 @@ export default function CustomerQrPage() {
                         {line.special_instructions && (
                           <div className="text-xs italic text-amber-700">&ldquo;{line.special_instructions}&rdquo;</div>
                         )}
-                        <div className="text-sm font-bold text-slate-900 mt-1">
+                        <div className="text-sm font-extrabold font-mono text-slate-900 mt-1">
                           {formatMinorCurrency(unit * line.quantity, currency)}
                         </div>
                       </div>
@@ -702,7 +828,7 @@ export default function CustomerQrPage() {
                         >
                           <Minus className="w-3.5 h-3.5" />
                         </button>
-                        <span className="font-bold w-6 text-center text-sm">{line.quantity}</span>
+                        <span className="font-bold font-mono w-6 text-center text-sm">{line.quantity}</span>
                         <button
                           onClick={() => updateCartQty(line.key, 1)}
                           className="w-9 h-9 rounded-full border border-slate-300 flex items-center justify-center"
@@ -717,27 +843,31 @@ export default function CustomerQrPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Kitchen Instructions (Optional)</label>
+                <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
+                  Kitchen Instructions (Optional)
+                </label>
                 <input
                   value={orderNote}
                   onChange={(e) => setOrderNote(e.target.value)}
-                  placeholder="Less spicy, serve together..."
+                  placeholder="Less spicy, serve together, allergies..."
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
                 />
               </div>
 
               <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-                <span className="text-sm font-medium text-slate-600">Estimated Subtotal</span>
-                <span className="text-lg font-extrabold text-slate-900">{formatMinorCurrency(cartTotalMinor, currency)}</span>
+                <span className="text-sm font-semibold text-slate-600">Estimated Subtotal</span>
+                <span className="text-lg font-extrabold font-mono text-slate-900">
+                  {formatMinorCurrency(cartTotalMinor, currency)}
+                </span>
               </div>
 
               <button
                 onClick={handlePlaceOrder}
                 disabled={busy}
                 style={{ backgroundColor: brandColor }}
-                className="w-full py-3.5 rounded-xl text-white font-bold text-base shadow-sm flex items-center justify-center gap-2"
+                className="w-full py-3.5 rounded-2xl text-white font-bold text-base shadow-md flex items-center justify-center gap-2"
               >
-                {busy && <Loader2 className="w-4 h-4 animate-spin" />} Confirm &amp; Place Order
+                {busy && <Loader2 className="w-4 h-4 animate-spin" />} {t("place_order", locale)}
               </button>
             </>
           )}
@@ -747,37 +877,37 @@ export default function CustomerQrPage() {
       {/* TAB 3: LIVE ORDERS & POST-PAYMENT RECEIPT */}
       {tab === "orders" && (
         <div className="p-4 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-bold text-lg text-slate-900">
-              {isPaid ? "Orders & Receipt" : "Your Orders"}
+          <div className="flex items-center justify-between no-print">
+            <h2 className="font-extrabold text-lg text-slate-900">
+              {isPaid ? "Orders & Paid Receipt" : t("my_orders", locale)}
             </h2>
             <div className="flex gap-2">
               <button
                 onClick={() => handleServiceRequest("WATER")}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700"
+                className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
-                💧 Water
+                Water
               </button>
               <button
                 onClick={() => handleServiceRequest("CUTLERY")}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700"
+                className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
-                🍴 Cutlery
+                Cutlery
               </button>
             </div>
           </div>
 
           {!sessionData.orders?.length ? (
-            <div className="py-12 text-center text-slate-500 text-sm">
+            <div className="py-14 text-center text-slate-500 text-sm">
               You haven&apos;t placed any orders yet.
             </div>
           ) : (
             <div className="space-y-3">
               {sessionData.orders.map((ord: any) => (
-                <div key={ord.id} className="p-4 rounded-2xl border border-slate-200 bg-white space-y-2">
+                <div key={ord.id} className="p-4 rounded-2xl border border-slate-200 bg-white space-y-2.5 shadow-sm no-print">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-sm text-slate-900">Order {ord.order_number}</span>
-                    <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-teal-50 text-teal-800 border border-teal-200">
+                    <span className="font-extrabold font-mono text-sm text-slate-900">Order {ord.order_number}</span>
+                    <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
                       {ord.status}
                     </span>
                   </div>
@@ -787,29 +917,30 @@ export default function CustomerQrPage() {
                         <span>
                           {it.quantity}× {it.item_name} {it.variant_name ? `(${it.variant_name})` : ""}
                         </span>
-                        <span className="font-medium text-slate-800">
+                        <span className="font-semibold font-mono text-slate-800">
                           {formatMinorCurrency(it.line_total_minor, currency)}
                         </span>
                       </div>
                     ))}
                   </div>
+                  <OrderStepper status={ord.status} />
                 </div>
               ))}
 
-              {/* Before payment: simple button to notify waiter; NO payment form here */}
+              {/* Before payment: simple button to notify waiter; NO payment section here */}
               {!isPaid && (
-                <div className="space-y-2 pt-1">
+                <div className="space-y-2 pt-1 no-print">
                   {billRequested || sessionData.status === "BILL_REQUESTED" || sessionData.status === "PAYMENT_PENDING" ? (
-                    <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs text-center">
-                      Your waiter has been notified for payment (Online / Cash / UPI / Card). Your digital receipt will appear here automatically after payment is completed.
+                    <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs text-center leading-relaxed">
+                      Your waiter has been notified for payment (Online / Cash / UPI / Card). Your digital receipt will appear here automatically once payment is completed.
                     </div>
                   ) : (
                     <button
                       onClick={() => handleServiceRequest("BILL_REQUEST")}
                       disabled={busy}
-                      className="w-full py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-sm flex items-center justify-center gap-2"
+                      className="w-full py-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm"
                     >
-                      <Receipt className="w-4 h-4" /> Request Bill from Waiter
+                      <Receipt className="w-4 h-4" /> {t("request_bill", locale)}
                     </button>
                   )}
                 </div>
@@ -817,8 +948,8 @@ export default function CustomerQrPage() {
 
               {/* ONLY DISPLAY RECEIPT AFTER PAYMENT IS COMPLETED BY WAITER */}
               {isPaid && sessionData.bill && (
-                <div className="p-5 rounded-2xl border border-emerald-200 bg-white space-y-3 shadow-sm">
-                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center justify-between">
+                <div className="p-5 rounded-3xl border-2 border-emerald-200 bg-white space-y-4 shadow-md">
+                  <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center justify-between">
                     <span className="inline-flex items-center gap-1.5">
                       <CheckCircle2 className="w-4 h-4" /> Payment Completed
                     </span>
@@ -828,46 +959,54 @@ export default function CustomerQrPage() {
                   <div className="space-y-1.5 text-sm">
                     <div className="flex justify-between text-slate-600">
                       <span>Subtotal</span>
-                      <span>{formatMinorCurrency(sessionData.bill.subtotal_minor, currency)}</span>
+                      <span className="font-mono">{formatMinorCurrency(sessionData.bill.subtotal_minor, currency)}</span>
                     </div>
                     {sessionData.bill.discount_minor > 0 && (
                       <div className="flex justify-between text-emerald-700">
                         <span>Discount</span>
-                        <span>-{formatMinorCurrency(sessionData.bill.discount_minor, currency)}</span>
+                        <span className="font-mono">-{formatMinorCurrency(sessionData.bill.discount_minor, currency)}</span>
                       </div>
                     )}
                     {sessionData.bill.service_charge_minor > 0 && (
                       <div className="flex justify-between text-slate-600">
                         <span>Service Charge</span>
-                        <span>{formatMinorCurrency(sessionData.bill.service_charge_minor, currency)}</span>
+                        <span className="font-mono">{formatMinorCurrency(sessionData.bill.service_charge_minor, currency)}</span>
                       </div>
                     )}
                     <div className="flex justify-between text-slate-600">
                       <span>GST ({sessionData.bill.tax_breakdown?.tax_rate_percent || "Tax"})</span>
-                      <span>{formatMinorCurrency(sessionData.bill.tax_minor, currency)}</span>
+                      <span className="font-mono">{formatMinorCurrency(sessionData.bill.tax_minor, currency)}</span>
                     </div>
-                    <div className="flex justify-between font-extrabold text-base text-slate-900 pt-2 border-t border-slate-100">
+                    <div className="flex justify-between font-extrabold text-base text-slate-900 pt-2.5 border-t border-slate-100">
                       <span>Total Paid</span>
-                      <span>{formatMinorCurrency(sessionData.bill.paid_minor, currency)}</span>
+                      <span className="font-mono">{formatMinorCurrency(sessionData.bill.paid_minor, currency)}</span>
                     </div>
                   </div>
 
                   {receipt?.hardware_printer_payload?.text_preview && (
-                    <pre className="p-3 rounded-xl bg-slate-900 text-emerald-300 text-[11px] font-mono overflow-x-auto">
+                    <pre className="p-3.5 rounded-2xl bg-slate-950 text-emerald-300 text-[11px] font-mono overflow-x-auto">
                       {receipt.hardware_printer_payload.text_preview}
                     </pre>
                   )}
 
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="w-full py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 no-print"
+                  >
+                    <Printer className="w-4 h-4" /> Print / Save Digital Receipt
+                  </button>
+
                   {qrState.restaurant.feedback_enabled && !fbDone && (
-                    <form onSubmit={handleFeedback} className="pt-4 border-t border-slate-100 space-y-3">
-                      <div className="text-sm font-semibold text-slate-800">How was your experience?</div>
+                    <form onSubmit={handleFeedback} className="pt-4 border-t border-slate-100 space-y-3 no-print">
+                      <div className="text-sm font-bold text-slate-800">How was your dining experience?</div>
                       <div className="flex gap-2">
                         {[1, 2, 3, 4, 5].map((n) => (
                           <button
                             type="button"
                             key={n}
                             onClick={() => setRating(n)}
-                            className={`p-2 rounded-lg border ${rating >= n ? "bg-amber-50 border-amber-300 text-amber-500" : "border-slate-200 text-slate-300"}`}
+                            className={`p-2 rounded-xl border ${rating >= n ? "bg-amber-50 border-amber-300 text-amber-500" : "border-slate-200 text-slate-300"}`}
                           >
                             <Star className="w-5 h-5 fill-current" />
                           </button>
@@ -883,7 +1022,7 @@ export default function CustomerQrPage() {
                       <button
                         type="submit"
                         disabled={busy}
-                        className="w-full py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold"
+                        className="w-full py-2.5 rounded-xl bg-slate-900 text-white text-sm font-bold"
                       >
                         Submit Feedback
                       </button>
@@ -896,22 +1035,38 @@ export default function CustomerQrPage() {
         </div>
       )}
 
+      {/* Floating Cart Pill on Menu Tab */}
+      {tab === "menu" && cartCount > 0 && (
+        <div className="fixed bottom-16 left-1/2 -translate-x-1/2 w-full max-w-xl px-4 pb-2 z-30 no-print">
+          <button
+            onClick={() => setTab("cart")}
+            style={{ backgroundColor: brandColor }}
+            className="w-full py-3 px-4 rounded-2xl text-white font-bold text-sm shadow-lg flex items-center justify-between"
+          >
+            <span>
+              {cartCount} item{cartCount > 1 ? "s" : ""} · {formatMinorCurrency(cartTotalMinor, currency)}
+            </span>
+            <span>View Cart →</span>
+          </button>
+        </div>
+      )}
+
       {/* Customization Modal */}
       {customizingItem && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-4 max-h-[85vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4 no-print">
+          <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-4 max-h-[85vh] overflow-y-auto shadow-2xl">
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-lg text-slate-900">{customizingItem.name}</h3>
-              <button onClick={() => setCustomizingItem(null)} className="text-sm text-slate-500">
+              <h3 className="font-extrabold text-lg text-slate-900">{customizingItem.name}</h3>
+              <button onClick={() => setCustomizingItem(null)} className="text-sm text-slate-500 font-semibold">
                 Close
               </button>
             </div>
             {customizingItem.variants?.length > 0 && (
               <div className="space-y-2">
-                <div className="text-xs font-semibold uppercase text-slate-500">Choose Variant</div>
+                <div className="text-xs font-bold uppercase text-slate-500">Choose Variant</div>
                 {customizingItem.variants.map((v: any) => (
-                  <label key={v.id} className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 text-sm">
-                    <span className="flex items-center gap-2">
+                  <label key={v.id} className="flex items-center justify-between p-3 rounded-xl border border-slate-200 text-sm cursor-pointer">
+                    <span className="flex items-center gap-2 font-medium">
                       <input
                         type="radio"
                         name="variant"
@@ -920,7 +1075,7 @@ export default function CustomerQrPage() {
                       />
                       {v.name}
                     </span>
-                    <span className="font-medium">
+                    <span className="font-mono font-semibold">
                       {v.price_delta_minor >= 0 ? "+" : ""}
                       {formatMinorCurrency(v.price_delta_minor, currency)}
                     </span>
@@ -930,10 +1085,10 @@ export default function CustomerQrPage() {
             )}
             {customizingItem.addons?.length > 0 && (
               <div className="space-y-2">
-                <div className="text-xs font-semibold uppercase text-slate-500">Optional Add-ons</div>
+                <div className="text-xs font-bold uppercase text-slate-500">Optional Add-ons</div>
                 {customizingItem.addons.map((a: any) => (
-                  <label key={a.id} className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 text-sm">
-                    <span className="flex items-center gap-2">
+                  <label key={a.id} className="flex items-center justify-between p-3 rounded-xl border border-slate-200 text-sm cursor-pointer">
+                    <span className="flex items-center gap-2 font-medium">
                       <input
                         type="checkbox"
                         checked={selAddonIds.includes(a.id)}
@@ -945,7 +1100,7 @@ export default function CustomerQrPage() {
                       />
                       {a.name}
                     </span>
-                    <span className="font-medium">+{formatMinorCurrency(a.price_minor, currency)}</span>
+                    <span className="font-mono font-semibold">+{formatMinorCurrency(a.price_minor, currency)}</span>
                   </label>
                 ))}
               </div>
@@ -964,7 +1119,7 @@ export default function CustomerQrPage() {
                 setCustomizingItem(null);
               }}
               style={{ backgroundColor: brandColor }}
-              className="w-full py-3 rounded-xl text-white font-bold text-sm"
+              className="w-full py-3.5 rounded-2xl text-white font-bold text-sm"
             >
               Add to Cart
             </button>
@@ -975,14 +1130,14 @@ export default function CustomerQrPage() {
       {/* Bottom Mobile Navigation (3 clean tabs: Menu, Cart, Orders/Receipt) */}
       <nav
         aria-label="Customer Dining Navigation"
-        className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-xl bg-white border-t border-slate-200 grid grid-cols-3 z-30"
+        className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-xl bg-white/95 backdrop-blur border-t border-slate-200 grid grid-cols-3 z-30 no-print"
       >
         {[
-          { id: "menu", label: "Menu", icon: Utensils },
-          { id: "cart", label: `Cart${cartCount ? ` (${cartCount})` : ""}`, icon: ShoppingBag },
+          { id: "menu", label: t("browse_menu", locale), icon: Utensils },
+          { id: "cart", label: `${t("cart", locale)}${cartCount ? ` (${cartCount})` : ""}`, icon: ShoppingBag },
           {
             id: "orders",
-            label: isPaid ? "Receipt" : `Orders (${sessionData.orders?.length || 0})`,
+            label: isPaid ? t("receipt", locale) : `${t("my_orders", locale)} (${sessionData.orders?.length || 0})`,
             icon: isPaid ? Receipt : ChefHat,
           },
         ].map((nav) => {
@@ -992,7 +1147,7 @@ export default function CustomerQrPage() {
             <button
               key={nav.id}
               onClick={() => setTab(nav.id as any)}
-              className={`py-3 flex flex-col items-center justify-center gap-1 text-xs font-semibold min-h-[56px] ${
+              className={`py-3 flex flex-col items-center justify-center gap-1 text-xs font-bold min-h-[58px] ${
                 active ? "text-teal-700" : "text-slate-500"
               }`}
             >

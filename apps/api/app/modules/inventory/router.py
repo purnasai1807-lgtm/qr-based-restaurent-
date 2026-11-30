@@ -241,6 +241,29 @@ def list_stock_movements(
     ]
 
 
+@router.get("/recipes")
+def list_recipes(
+    ctx: AuthContext = Depends(require_permissions("inventory:read")),
+    db: Session = Depends(get_db),
+):
+    tenant_id = ctx.assert_tenant_context()
+    rows = list(db.scalars(select(Recipe).where(Recipe.tenant_id == tenant_id)))
+    items = {m.id: m.name for m in db.scalars(select(MenuItem).where(MenuItem.tenant_id == tenant_id))}
+    ings = {i.id: (i.name, i.unit) for i in db.scalars(select(Ingredient).where(Ingredient.tenant_id == tenant_id))}
+    return [
+        {
+            "id": r.id,
+            "menu_item_id": r.menu_item_id,
+            "menu_item_name": items.get(r.menu_item_id, ""),
+            "ingredient_id": r.ingredient_id,
+            "ingredient_name": ings.get(r.ingredient_id, ("", ""))[0],
+            "unit": ings.get(r.ingredient_id, ("", ""))[1],
+            "quantity_required": str(r.quantity_required),
+        }
+        for r in rows
+    ]
+
+
 @router.post("/recipes", status_code=status.HTTP_201_CREATED)
 def upsert_recipe(
     payload: RecipeUpsertRequest,

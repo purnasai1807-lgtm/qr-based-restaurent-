@@ -4,7 +4,16 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiRequest } from "@dineos/api-client";
 import { formatMinorCurrency } from "@dineos/ui";
-import { ShieldCheck, Loader2, Building2, LifeBuoy, ScrollText } from "lucide-react";
+import {
+  Building2,
+  CreditCard,
+  LifeBuoy,
+  Loader2,
+  Plus,
+  ScrollText,
+  ShieldCheck,
+  X,
+} from "lucide-react";
 import { API_V1 } from "@/lib/config";
 import { useAuth } from "@/lib/auth-context";
 import { TopNav } from "@/components/TopNav";
@@ -14,25 +23,47 @@ export default function SaasAdminPage() {
   const router = useRouter();
   const [dashboard, setDashboard] = useState<any>(null);
   const [tenants, setTenants] = useState<any[]>([]);
+  const [plans, setPlans] = useState<any[]>([]);
   const [tickets, setTickets] = useState<any[]>([]);
   const [logs, setLogs] = useState<any[]>([]);
+  const [selectedPlanByTenant, setSelectedPlanByTenant] = useState<Record<string, string>>({});
+  const [resolutionNotes, setResolutionNotes] = useState<Record<string, string>>({});
+
+  // Create plan form
+  const [planCode, setPlanCode] = useState("");
+  const [planName, setPlanName] = useState("");
+  const [planPriceRupees, setPlanPriceRupees] = useState("");
+  const [planBranches, setPlanBranches] = useState("5");
+  const [planTables, setPlanTables] = useState("100");
+  const [planEmployees, setPlanEmployees] = useState("50");
+
+  const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     if (!accessToken) return;
-    if (hasPermission("saas:dashboard")) {
-      const [d, t, l] = await Promise.all([
-        apiRequest<any>(API_V1, "/saas/dashboard", { token: accessToken }),
-        apiRequest<any[]>(API_V1, "/saas/tenants", { token: accessToken }),
-        apiRequest<any[]>(API_V1, "/saas/audit-logs?limit=30", { token: accessToken }),
-      ]);
-      setDashboard(d);
-      setTenants(t);
-      setLogs(l);
-    }
-    if (hasPermission("saas:support:manage")) {
-      const tk = await apiRequest<any[]>(API_V1, "/saas/support-tickets", { token: accessToken });
-      setTickets(tk);
+    try {
+      if (hasPermission("saas:dashboard")) {
+        const [d, t, l] = await Promise.all([
+          apiRequest<any>(API_V1, "/saas/dashboard", { token: accessToken }),
+          apiRequest<any[]>(API_V1, "/saas/tenants", { token: accessToken }),
+          apiRequest<any[]>(API_V1, "/saas/audit-logs?limit=40", { token: accessToken }),
+        ]);
+        setDashboard(d);
+        setTenants(t);
+        setLogs(l);
+      }
+      if (hasPermission("saas:plans:manage")) {
+        const p = await apiRequest<any[]>(API_V1, "/saas/plans", { token: accessToken });
+        setPlans(p);
+      }
+      if (hasPermission("saas:support:manage")) {
+        const tk = await apiRequest<any[]>(API_V1, "/saas/support-tickets", { token: accessToken });
+        setTickets(tk);
+      }
+    } catch (e: any) {
+      setErr(e?.detail || "Failed to load SaaS admin console.");
     }
   }, [accessToken, hasPermission]);
 
@@ -44,20 +75,25 @@ export default function SaasAdminPage() {
     }
   }, [loading, accessToken, router, loadAll]);
 
-  const toggleTenantStatus = async (tenantId: string, nextStatus: string) => {
-    await apiRequest(API_V1, `/saas/tenants/${tenantId}/status`, {
-      method: "PATCH",
-      token: accessToken,
-      body: { status: nextStatus, reason: "Super Admin lifecycle action" },
-    });
-    setMsg(`Tenant updated to ${nextStatus}.`);
-    await loadAll();
+  const run = async (fn: () => Promise<void>, okMsg: string) => {
+    setBusy(true);
+    setErr(null);
+    setMsg(null);
+    try {
+      await fn();
+      await loadAll();
+      setMsg(okMsg);
+    } catch (e: any) {
+      setErr(e?.detail || e?.message || "Platform action failed.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center text-slate-500">
-        <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading SaaS Console...
+        <Loader2 className="w-6 h-6 animate-spin mr-2 text-teal-700" /> Loading SaaS Console...
       </div>
     );
   }
@@ -66,68 +102,143 @@ export default function SaasAdminPage() {
     <div className="min-h-screen bg-slate-50">
       <TopNav />
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center">
+        <div className="flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-2xl bg-slate-900 text-white flex items-center justify-center shadow-sm">
             <ShieldCheck className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">DineOS SaaS Platform Console</h1>
-            <p className="text-xs text-slate-500">All platform actions are logged to the immutable audit trail.</p>
+            <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">DineOS SaaS Platform Console</h1>
+            <p className="text-xs text-slate-500">
+              Manage restaurant tenants, subscription tiers, support escalations, and immutable compliance audit logs.
+            </p>
           </div>
         </div>
 
-        {msg && <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm">{msg}</div>}
+        {msg && (
+          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-medium flex items-center justify-between">
+            <span>{msg}</span>
+            <button onClick={() => setMsg(null)}><X className="w-4 h-4" /></button>
+          </div>
+        )}
+        {err && (
+          <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm font-medium flex items-center justify-between">
+            <span>{err}</span>
+            <button onClick={() => setErr(null)}><X className="w-4 h-4" /></button>
+          </div>
+        )}
 
         {dashboard && (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-              <div className="text-xs uppercase text-slate-500 font-semibold">Total Restaurants</div>
-              <div className="text-2xl font-extrabold text-slate-900 mt-1">{dashboard.total_restaurants}</div>
-              <div className="text-xs text-slate-500 mt-1">{dashboard.active_restaurants} active · {dashboard.suspended_restaurants} suspended</div>
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+              <div className="text-[11px] uppercase tracking-wider text-slate-500 font-bold">Total Restaurants</div>
+              <div className="text-2xl font-extrabold font-mono text-slate-900 mt-1">{dashboard.total_restaurants}</div>
+              <div className="text-xs text-slate-500 mt-1">
+                {dashboard.active_restaurants} active · {dashboard.suspended_restaurants} suspended
+              </div>
             </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-              <div className="text-xs uppercase text-slate-500 font-semibold">Total Branches &amp; Tables</div>
-              <div className="text-2xl font-extrabold text-slate-900 mt-1">{dashboard.total_branches} / {dashboard.total_tables}</div>
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+              <div className="text-[11px] uppercase tracking-wider text-slate-500 font-bold">Branches / Tables</div>
+              <div className="text-2xl font-extrabold font-mono text-slate-900 mt-1">
+                {dashboard.total_branches} / {dashboard.total_tables}
+              </div>
             </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-              <div className="text-xs uppercase text-slate-500 font-semibold">Processed Payment Volume</div>
-              <div className="text-2xl font-extrabold text-slate-900 mt-1">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+              <div className="text-[11px] uppercase tracking-wider text-slate-500 font-bold">Processed GMV</div>
+              <div className="text-2xl font-extrabold font-mono text-slate-900 mt-1">
                 {formatMinorCurrency(dashboard.platform_processed_payment_volume_minor, "INR")}
               </div>
             </div>
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-              <div className="text-xs uppercase text-slate-500 font-semibold">Open Support Tickets</div>
-              <div className="text-2xl font-extrabold text-slate-900 mt-1">{dashboard.open_support_tickets}</div>
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+              <div className="text-[11px] uppercase tracking-wider text-slate-500 font-bold">Open Support Tickets</div>
+              <div className="text-2xl font-extrabold font-mono text-slate-900 mt-1">{dashboard.open_support_tickets}</div>
             </div>
           </div>
         )}
 
+        {/* Tenants & Plan Assignment */}
         {tenants.length > 0 && (
-          <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-            <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-4">
+          <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+            <h2 className="font-bold text-slate-900 flex items-center gap-2">
               <Building2 className="w-4 h-4 text-teal-700" /> Restaurant Tenants ({tenants.length})
             </h2>
             <div className="divide-y divide-slate-100">
               {tenants.map((t) => (
-                <div key={t.id} className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+                <div key={t.id} className="py-3.5 flex flex-wrap items-center justify-between gap-3 text-sm">
                   <div>
                     <div className="font-bold text-slate-900">{t.name}</div>
-                    <div className="text-xs text-slate-500">
-                      Slug: {t.slug} · Plan: {t.plan_name || "Trial"} · Status: <strong>{t.status}</strong>
+                    <div className="text-xs text-slate-500 mt-0.5">
+                      Slug: <span className="font-mono">{t.slug}</span> · Plan: <strong>{t.plan_name || "Trial"}</strong> ·
+                      Status: <strong>{t.status}</strong> · Onboarding: {t.onboarding_completed ? "Live" : "In Progress"}
                     </div>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {hasPermission("saas:subscriptions:manage") && plans.length > 0 && (
+                      <div className="flex items-center gap-1.5">
+                        <select
+                          value={selectedPlanByTenant[t.id] || plans[0]?.code || ""}
+                          onChange={(e) => setSelectedPlanByTenant((m) => ({ ...m, [t.id]: e.target.value }))}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold"
+                        >
+                          {plans.map((p) => (
+                            <option key={p.id} value={p.code}>
+                              {p.name} ({formatMinorCurrency(p.monthly_price_minor, p.currency)}/mo)
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          disabled={busy}
+                          onClick={() => {
+                            const code = selectedPlanByTenant[t.id] || plans[0]?.code;
+                            if (!code) return;
+                            run(
+                              () =>
+                                apiRequest(API_V1, `/saas/tenants/${t.id}/subscription`, {
+                                  method: "POST",
+                                  token: accessToken,
+                                  body: { plan_code: code, status: "ACTIVE", duration_days: 30 },
+                                }),
+                              `Assigned ${code} subscription to ${t.name}.`
+                            );
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-teal-700 text-white text-xs font-bold"
+                        >
+                          Assign Plan
+                        </button>
+                      </div>
+                    )}
                     {t.status !== "SUSPENDED" ? (
                       <button
-                        onClick={() => toggleTenantStatus(t.id, "SUSPENDED")}
-                        className="px-3 py-1.5 rounded-lg border border-rose-300 text-rose-700 text-xs font-semibold"
+                        disabled={busy}
+                        onClick={() =>
+                          run(
+                            () =>
+                              apiRequest(API_V1, `/saas/tenants/${t.id}/status`, {
+                                method: "PATCH",
+                                token: accessToken,
+                                body: { status: "SUSPENDED", reason: "Super Admin suspension" },
+                              }),
+                            `${t.name} suspended.`
+                          )
+                        }
+                        className="px-3 py-1.5 rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-semibold"
                       >
                         Suspend
                       </button>
                     ) : (
                       <button
-                        onClick={() => toggleTenantStatus(t.id, "ACTIVE")}
-                        className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold"
+                        disabled={busy}
+                        onClick={() =>
+                          run(
+                            () =>
+                              apiRequest(API_V1, `/saas/tenants/${t.id}/status`, {
+                                method: "PATCH",
+                                token: accessToken,
+                                body: { status: "ACTIVE", reason: "Super Admin reactivation" },
+                              }),
+                            `${t.name} reactivated.`
+                          )
+                        }
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold"
                       >
                         Reactivate
                       </button>
@@ -139,34 +250,115 @@ export default function SaasAdminPage() {
           </section>
         )}
 
-        <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-          <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-3">
+        {/* Subscription Plans Catalog */}
+        {hasPermission("saas:plans:manage") && (
+          <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+            <h2 className="font-bold text-slate-900 flex items-center gap-2">
+              <CreditCard className="w-4 h-4 text-teal-700" /> Subscription Plans ({plans.length})
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {plans.map((p) => (
+                <div key={p.id} className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-900">{p.name}</span>
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-700">
+                      {p.code}
+                    </span>
+                  </div>
+                  <div className="text-lg font-extrabold font-mono text-teal-800 mt-1">
+                    {formatMinorCurrency(p.monthly_price_minor, p.currency)}/mo
+                  </div>
+                  <div className="text-xs text-slate-500 mt-2">
+                    Up to {p.max_branches} branches · {p.max_tables} tables · {p.max_employees} staff
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                run(async () => {
+                  await apiRequest(API_V1, "/saas/plans", {
+                    method: "POST",
+                    token: accessToken,
+                    body: {
+                      code: planCode.trim().toUpperCase(),
+                      name: planName.trim(),
+                      monthly_price_minor: Math.round(parseFloat(planPriceRupees || "0") * 100),
+                      currency: "INR",
+                      max_branches: parseInt(planBranches, 10) || 1,
+                      max_tables: parseInt(planTables, 10) || 25,
+                      max_employees: parseInt(planEmployees, 10) || 15,
+                    },
+                  });
+                  setPlanCode("");
+                  setPlanName("");
+                  setPlanPriceRupees("");
+                }, "Subscription plan created.");
+              }}
+              className="grid grid-cols-2 sm:grid-cols-7 gap-2 pt-2 border-t border-slate-100"
+            >
+              <input required value={planCode} onChange={(e) => setPlanCode(e.target.value.toUpperCase())} placeholder="Code" className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono" />
+              <input required value={planName} onChange={(e) => setPlanName(e.target.value)} placeholder="Plan Name" className="px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+              <input required type="number" min="0" step="1" value={planPriceRupees} onChange={(e) => setPlanPriceRupees(e.target.value)} placeholder="Price ₹/mo" className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono" />
+              <input required type="number" min="1" value={planBranches} onChange={(e) => setPlanBranches(e.target.value)} placeholder="Max Branches" className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono" />
+              <input required type="number" min="1" value={planTables} onChange={(e) => setPlanTables(e.target.value)} placeholder="Max Tables" className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono" />
+              <input required type="number" min="1" value={planEmployees} onChange={(e) => setPlanEmployees(e.target.value)} placeholder="Max Staff" className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono" />
+              <button disabled={busy} className="px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold inline-flex items-center justify-center gap-1">
+                <Plus className="w-3.5 h-3.5" /> Add Plan
+              </button>
+            </form>
+          </section>
+        )}
+
+        {/* Support Tickets */}
+        <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
+          <h2 className="font-bold text-slate-900 flex items-center gap-2">
             <LifeBuoy className="w-4 h-4 text-teal-700" /> Support Tickets ({tickets.length})
           </h2>
           {tickets.length === 0 ? (
-            <p className="text-sm text-slate-500 py-6 text-center">No support tickets.</p>
+            <p className="text-sm text-slate-500 py-6 text-center">No support tickets logged.</p>
           ) : (
             <div className="divide-y divide-slate-100 text-sm">
               {tickets.map((tk) => (
-                <div key={tk.id} className="py-3 flex items-center justify-between gap-3">
+                <div key={tk.id} className="py-3.5 flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <div className="font-semibold text-slate-900">{tk.subject}</div>
-                    <div className="text-xs text-slate-500">{tk.tenant_name} · {tk.priority} · {tk.status}</div>
+                    <div className="font-bold text-slate-900">{tk.subject}</div>
+                    {tk.description && <p className="text-xs text-slate-600 mt-0.5">{tk.description}</p>}
+                    <div className="text-xs text-slate-500 mt-1">
+                      {tk.tenant_name} · Priority: <strong>{tk.priority}</strong> · Status: <strong>{tk.status}</strong>
+                    </div>
                   </div>
                   {tk.status !== "RESOLVED" && (
-                    <button
-                      onClick={async () => {
-                        await apiRequest(API_V1, `/saas/support-tickets/${tk.id}`, {
-                          method: "PATCH",
-                          token: accessToken,
-                          body: { status: "RESOLVED", resolution_note: "Resolved via support desk" },
-                        });
-                        await loadAll();
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-teal-700 text-white text-xs font-semibold"
-                    >
-                      Mark Resolved
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <input
+                        value={resolutionNotes[tk.id] || ""}
+                        onChange={(e) => setResolutionNotes((m) => ({ ...m, [tk.id]: e.target.value }))}
+                        placeholder="Resolution note..."
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs w-48"
+                      />
+                      <button
+                        disabled={busy}
+                        onClick={() =>
+                          run(
+                            () =>
+                              apiRequest(API_V1, `/saas/support-tickets/${tk.id}`, {
+                                method: "PATCH",
+                                token: accessToken,
+                                body: {
+                                  status: "RESOLVED",
+                                  resolution_note: resolutionNotes[tk.id] || "Resolved by DineOS Support",
+                                },
+                              }),
+                            "Ticket marked resolved."
+                          )
+                        }
+                        className="px-3 py-1.5 rounded-lg bg-teal-700 text-white text-xs font-bold"
+                      >
+                        Resolve
+                      </button>
+                    </div>
                   )}
                 </div>
               ))}
@@ -174,16 +366,18 @@ export default function SaasAdminPage() {
           )}
         </section>
 
+        {/* Audit Trail */}
         {logs.length > 0 && (
-          <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-            <h2 className="font-bold text-slate-900 flex items-center gap-2 mb-3">
-              <ScrollText className="w-4 h-4 text-slate-600" /> Recent Audit Trail
+          <section className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
+            <h2 className="font-bold text-slate-900 flex items-center gap-2">
+              <ScrollText className="w-4 h-4 text-slate-600" /> Platform Immutable Audit Trail ({logs.length})
             </h2>
-            <div className="space-y-2 text-xs font-mono text-slate-600 max-h-64 overflow-y-auto">
+            <div className="space-y-1.5 text-xs font-mono text-slate-600 max-h-72 overflow-y-auto">
               {logs.map((l) => (
-                <div key={l.id} className="p-2 rounded bg-slate-50 border border-slate-100 flex justify-between gap-4">
+                <div key={l.id} className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 flex flex-wrap justify-between gap-2">
                   <span>
-                    <strong>{l.action}</strong> ({l.entity_type}) by {l.actor_role}
+                    <strong className="text-slate-900">{l.action}</strong> ({l.entity_type}) by{" "}
+                    <span className="text-teal-700">{l.actor_role}</span>
                   </span>
                   <span className="text-slate-400">{new Date(l.created_at).toLocaleString()}</span>
                 </div>

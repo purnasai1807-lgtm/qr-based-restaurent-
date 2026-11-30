@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.audit import record_audit
 from app.core.database import get_db, lock_query
 from app.core.rbac import AuthContext, require_permissions
+from app.core.security import generate_join_pin, generate_opaque_token
 from app.core.websocket import hub
 from app.models.billing import Bill, CashRegisterShift, Payment
 from app.models.dining import DiningSession, ServiceRequest
@@ -28,9 +29,10 @@ from app.models.enums import (
     TableStatus,
 )
 from app.models.menu_orders import Order, OrderItem
-from app.models.restaurant import DiningTable
+from app.models.restaurant import DiningTable, Restaurant
 from app.modules.billing.router import _generate_or_refresh_session_bill
 from app.modules.payments.router import _apply_captured_payment_to_bill
+from app.modules.qr.router import _find_blocking_reservation
 from app.modules.sessions.router import get_active_customer_session
 
 router = APIRouter(tags=["Waiter & Floor Operations"])
@@ -44,6 +46,11 @@ class CreateServiceRequestBody(BaseModel):
 class WaiterCollectPaymentRequest(BaseModel):
     method: PaymentMethod  # ONLINE, CASH, UPI, CARD
     reference: Optional[str] = Field(default=None, max_length=120)
+
+
+class WaiterSeatWalkinRequest(BaseModel):
+    guest_count: int = Field(default=2, ge=1, le=50)
+    guest_name: Optional[str] = Field(default=None, max_length=180)
 
 
 @router.post("/public/sessions/service-requests", status_code=status.HTTP_201_CREATED)
@@ -119,6 +126,18 @@ def waiter_dashboard(
             .order_by(Order.ready_at.asc())
         )
     )
+    ready_order_ids = [o.id for o in ready_orders]
+    ready_items_map: dict[str, list[dict]] = {oid: [] for oid in ready_order_ids}
+    if ready_order_ids:
+        for oi in db.scalars(select(OrderItem).where(OrderItem.order_id.in_(ready_order_ids))):
+            ready_items_map[oi.order_id].append(
+                {
+                    "id": oi.id,
+                    "item_name": oi.item_name_snapshot,
+                    "variant_name": oi.variant_name_snapshot,
+                    "quantity": oi.quantity,
+                }
+            )
     open_requests = list(
         db.scalars(
             select(ServiceRequest)
@@ -177,6 +196,7 @@ def waiter_dashboard(
                 "table_name": table_map[s.table_id].name if s.table_id in table_map else "",
                 "guest_name": s.guest_name,
                 "guest_count": s.guest_count,
+                "join_pin": s.join_pin,
                 "status": s.status,
                 "order_count": len(orders_by_sess.get(s.id, [])),
                 "orders_total_minor": sum(o.total_minor for o in orders_by_sess.get(s.id, [])),
@@ -200,6 +220,7 @@ def waiter_dashboard(
                 "table_id": o.table_id,
                 "table_code": table_map[o.table_id].code if o.table_id and o.table_id in table_map else o.order_type,
                 "ready_at": o.ready_at,
+                "items": ready_items_map.get(o.id, []),
             }
             for o in ready_orders
         ],
@@ -462,4 +483,82 @@ def waiter_collect_payment(
         "paid_minor": bill.paid_minor,
         "total_minor": bill.total_minor,
         "method": payload.method.value,
+    }
+
+
+@router.post("/waiter/tables/{table_id}/seat-walkin", status_code=status.HTTP_201_CREATED)
+def waiter_seat_walkin(
+    table_id: str,
+    payload: WaiterSeatWalkinRequest,
+    ctx: AuthContext = Depends(require_permissions("waiter:update")),
+    db: Session = Depends(get_db),
+):
+    """Staff-initiated seating for walk-in guests on an AVAILABLE table."""
+    tenant_id = ctx.assert_tenant_context()
+    table = db.scalar(lock_query(select(DiningTable).where(DiningTable.id == table_id, DiningTable.tenant_id == tenant_id), db))
+    if not table or not table.is_active:
+        raise HTTPException(status_code=404, detail="Table not found.")
+    ctx.assert_branch_access(table.branch_id)
+
+    if table.status != TableStatus.AVAILABLE.value:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Table {table.code} is currently {table.status} and cannot accept walk-ins.",
+        )
+
+    existing = db.scalar(
+        select(DiningSession).where(
+            DiningSession.table_id == table.id,
+            DiningSession.status.in_(["ACTIVE", "BILL_REQUESTED", "PAYMENT_PENDING"]),
+        )
+    )
+    if existing:
+        raise HTTPException(status_code=409, detail="This table already has an active dining session.")
+
+    restaurant = db.scalar(select(Restaurant).where(Restaurant.tenant_id == tenant_id))
+    assert restaurant is not None
+    blocking_res = _find_blocking_reservation(db, table, restaurant, datetime.now(timezone.utc))
+    if blocking_res is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Table {table.code} has an upcoming reservation ({blocking_res.reservation_code}). Seat reservation instead.",
+        )
+
+    session = DiningSession(
+        tenant_id=tenant_id,
+        branch_id=table.branch_id,
+        table_id=table.id,
+        guest_name=payload.guest_name.strip() if payload.guest_name else None,
+        guest_count=payload.guest_count,
+        session_token=generate_opaque_token(32),
+        join_pin=generate_join_pin(),
+        status="ACTIVE",
+    )
+    table.status = TableStatus.OCCUPIED.value
+    table.version += 1
+    db.add(session)
+    db.flush()
+    record_audit(
+        db,
+        action="WAITER_SEATED_WALKIN",
+        entity_type="DiningSession",
+        entity_id=session.id,
+        ctx=ctx,
+        after={"table_code": table.code, "guest_count": payload.guest_count},
+    )
+    db.commit()
+
+    hub.emit_branch_event(
+        tenant_id,
+        table.branch_id,
+        ["floor", "waiter", "pos"],
+        "session.started",
+        {"table_id": table.id, "table_code": table.code, "session_id": session.id},
+    )
+    return {
+        "session_id": session.id,
+        "table_id": table.id,
+        "table_code": table.code,
+        "join_pin": session.join_pin,
+        "status": session.status,
     }

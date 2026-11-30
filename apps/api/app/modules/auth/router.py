@@ -269,6 +269,26 @@ def logout(ctx: AuthContext = Depends(get_current_context), db: Session = Depend
     return {"status": "logged_out"}
 
 
+@router.get("/invite/{token}")
+def preview_invite(token: str, db: Session = Depends(get_db)):
+    hashed = hash_token(token)
+    invite = db.scalar(select(StaffInvitation).where(StaffInvitation.token_hash == hashed))
+    if not invite or invite.accepted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invitation is invalid or already accepted.")
+    now = datetime.now(timezone.utc)
+    exp = invite.expires_at if invite.expires_at.tzinfo else invite.expires_at.replace(tzinfo=timezone.utc)
+    if now > exp:
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="This invitation has expired.")
+    restaurant = db.scalar(select(Restaurant).where(Restaurant.tenant_id == invite.tenant_id))
+    return {
+        "full_name": invite.full_name,
+        "email": invite.email,
+        "role": invite.role,
+        "restaurant_name": restaurant.name if restaurant else "DineOS Restaurant",
+        "expires_at": invite.expires_at,
+    }
+
+
 @router.post("/accept-invite", status_code=status.HTTP_201_CREATED)
 def accept_invite(payload: AcceptInviteRequest, db: Session = Depends(get_db)):
     hashed = hash_token(payload.token)
