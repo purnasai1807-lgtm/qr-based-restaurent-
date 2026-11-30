@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiRequest } from "@dineos/api-client";
 import {
@@ -12,6 +12,8 @@ import {
   Flame,
   Loader2,
   RefreshCw,
+  Volume2,
+  VolumeX,
   XCircle,
 } from "lucide-react";
 import { API_V1, getWsBaseUrl } from "@/lib/config";
@@ -51,6 +53,30 @@ export default function KdsPage() {
   const [rejectReason, setRejectReason] = useState<string>("");
   const [err, setErr] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const seenTicketIdsRef = useRef<Set<string>>(new Set());
+
+  const playKitchenBell = useCallback(() => {
+    if (!soundEnabled || typeof window === "undefined") return;
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(1320, ctx.currentTime + 0.12);
+      gain.gain.setValueAtTime(0.18, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.45);
+    } catch {
+      // Ignore autoplay restrictions before first user interaction
+    }
+  }, [soundEnabled]);
 
   const canUpdate = hasPermission("kitchen:update");
 
@@ -66,12 +92,17 @@ export default function KdsPage() {
         ? `?branch_id=${branchId}&station=${encodeURIComponent(station)}`
         : `?branch_id=${branchId}`;
       const data = await apiRequest<any[]>(API_V1, `/kitchen/queue${qs}`, { token: accessToken });
+      if (seenTicketIdsRef.current.size > 0) {
+        const hasNew = data.some((t) => !seenTicketIdsRef.current.has(t.id) && t.status === "PLACED");
+        if (hasNew) playKitchenBell();
+      }
+      seenTicketIdsRef.current = new Set(data.map((t) => t.id));
       setTickets(data);
       setErr(null);
     } catch (e: any) {
       setErr(e?.detail || e?.message || "Failed to load kitchen queue.");
     }
-  }, [accessToken, branchId, station]);
+  }, [accessToken, branchId, station, playKitchenBell]);
 
   useEffect(() => {
     if (!loading && !accessToken) {
@@ -218,6 +249,19 @@ export default function KdsPage() {
               placeholder="Filter station (MAIN, GRILL...)"
               className="px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white w-52 placeholder:text-slate-500"
             />
+            <button
+              type="button"
+              onClick={() => setSoundEnabled((s) => !s)}
+              className={`px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                soundEnabled
+                  ? "bg-amber-500/20 border-amber-500/40 text-amber-300"
+                  : "bg-slate-900 border-slate-700 text-slate-400"
+              }`}
+              title="Toggle new-order kitchen bell chime"
+            >
+              {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+              {soundEnabled ? "Chime On" : "Muted"}
+            </button>
             <button
               onClick={loadTickets}
               className="p-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 transition"

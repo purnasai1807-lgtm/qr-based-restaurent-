@@ -20,7 +20,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           rel="stylesheet"
         />
       </head>
-      <body className="min-h-screen bg-[#f6f8fa] text-slate-900">
+      <body className="min-h-screen bg-[#faf9f6] text-slate-900">
         <AuthProvider>
           <OfflineBanner />
           {children}

@@ -3,10 +3,23 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiRequest } from "@dineos/api-client";
-import { ArrowRight, CheckCircle2, Circle, Loader2, Rocket, Upload } from "lucide-react";
+import {
+  ArrowRight,
+  Building2,
+  CheckCircle2,
+  Circle,
+  LayoutGrid,
+  Printer,
+  QrCode,
+  Rocket,
+  Store,
+  Upload,
+  Utensils,
+} from "lucide-react";
 import { API_V1 } from "@/lib/config";
 import { useAuth } from "@/lib/auth-context";
 import { TopNav } from "@/components/TopNav";
+import { PageSkeleton } from "@/components/Skeletons";
 import { resolveLiveQrBaseUrl } from "@/components/QrCodeModal";
 
 export default function OnboardingPage() {
@@ -50,7 +63,6 @@ export default function OnboardingPage() {
     setLoadingWizard(true);
     setLoadError(null);
     try {
-      // Single consolidated fast request (replaces 7 separate HTTP round-trips!)
       const prog = await apiRequest<any>(API_V1, "/restaurant/onboarding", { token: accessToken });
       const rest = prog.restaurant || {};
       setProgress(prog);
@@ -69,7 +81,6 @@ export default function OnboardingPage() {
       const detail = e?.detail || e?.message || "Failed to load setup wizard.";
       setLoadError(detail);
       setErr(detail);
-      // Check if Vercel is running without a persistent PostgreSQL database attached
       try {
         const stRes = await fetch("/api/status");
         if (stRes.ok) {
@@ -135,18 +146,19 @@ export default function OnboardingPage() {
 
   if (loading || (loadingWizard && !progress && !loadError)) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#f6f8fa] text-slate-500">
-        <Loader2 className="w-6 h-6 animate-spin mr-2 text-teal-700" /> Loading setup wizard...
+      <div className="min-h-screen bg-[#faf9f6]">
+        <TopNav />
+        <PageSkeleton cards={4} />
       </div>
     );
   }
 
   if (!progress) {
     return (
-      <div className="min-h-screen bg-[#f6f8fa]">
+      <div className="min-h-screen bg-[#faf9f6]">
         <TopNav />
         <main className="max-w-lg mx-auto px-4 py-16">
-          <div className="bg-white rounded-3xl border border-slate-200 p-8 shadow-sm space-y-4 text-center">
+          <div className="bg-white rounded-3xl border border-stone-200 p-8 shadow-sm space-y-4 text-center">
             <h1 className="text-xl font-extrabold text-slate-900">Could Not Load Setup Wizard</h1>
             <p className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-3">
               {loadError || "Unable to reach the server."}
@@ -155,7 +167,9 @@ export default function OnboardingPage() {
               <div className="text-left text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-3.5 space-y-1">
                 <div className="font-bold">Cloud Database Required on Vercel</div>
                 <p>
-                  This Vercel deployment does not have a persistent PostgreSQL database (<code>DATABASE_URL</code> / <code>POSTGRES_URL</code>) connected yet, so temporary serverless storage resets between requests. Connect a free Neon / Vercel Postgres database in your Vercel Project Storage tab and redeploy.
+                  This Vercel deployment does not have a persistent PostgreSQL database (<code>DATABASE_URL</code> /{" "}
+                  <code>POSTGRES_URL</code>) connected yet, so temporary serverless storage resets between requests.
+                  Connect a free Neon / Vercel Postgres database in your Vercel Project Storage tab and redeploy.
                 </p>
               </div>
             )}
@@ -171,7 +185,7 @@ export default function OnboardingPage() {
                   await logout();
                   router.push("/login");
                 }}
-                className="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-50"
+                className="flex-1 py-2.5 rounded-xl border border-stone-300 text-slate-700 text-sm font-semibold hover:bg-stone-50"
               >
                 Sign In Again
               </button>
@@ -182,522 +196,692 @@ export default function OnboardingPage() {
     );
   }
 
+  const wizardSteps = [
+    { n: 1, label: "Profile, Logo & GST", sub: "Identity & tax settings", icon: Store, done: progress.steps[0]?.completed },
+    { n: 2, label: "Create Branch", sub: `${progress.counts.branches} active`, icon: Building2, done: progress.steps[1]?.completed },
+    { n: 3, label: "Floors & Tables", sub: `${progress.counts.tables} tables`, icon: LayoutGrid, done: progress.steps[2]?.completed },
+    { n: 4, label: "Digital Menu", sub: `${progress.counts.menu_items} dishes`, icon: Utensils, done: progress.steps[3]?.completed },
+    { n: 5, label: "QR Tabletop Stands", sub: `${progress.counts.qr_codes} ready`, icon: QrCode, done: progress.steps[5]?.completed },
+    { n: 6, label: "Launch Live", sub: "Open operations", icon: Rocket, done: progress.onboarding_completed },
+  ];
+
   return (
-    <div className="min-h-screen bg-[#f6f8fa]">
+    <div className="min-h-screen bg-[#faf9f6]">
       <TopNav />
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
-        <div className="bg-white rounded-3xl border border-slate-200 p-6 mb-6 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h1 className="text-2xl font-extrabold text-slate-900">Guided Restaurant Setup</h1>
-              <p className="text-sm text-slate-600 mt-1">
-                Enter your real restaurant details below. Progress saves automatically so you can resume anytime.
-              </p>
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left Executive Progress Rail */}
+          <aside className="lg:col-span-4 bg-white rounded-3xl border border-stone-200/90 p-6 shadow-xs space-y-5 no-print">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-teal-700">
+                  Guided Setup Studio
+                </div>
+                <h1 className="text-xl font-extrabold text-slate-900 mt-0.5">{restaurant?.name}</h1>
+              </div>
+              <div className="w-14 h-14 rounded-2xl bg-teal-50 border border-teal-200 flex flex-col items-center justify-center shrink-0">
+                <span className="text-base font-black font-mono text-teal-800">{progress.progress_percent}%</span>
+                <span className="text-[9px] font-bold uppercase text-teal-600">Done</span>
+              </div>
             </div>
-            <div className="text-right">
-              <div className="text-3xl font-extrabold text-teal-700 font-mono">{progress.progress_percent}%</div>
-              <div className="text-xs text-slate-500 font-medium">Setup Complete</div>
+
+            <div className="h-2 rounded-full bg-stone-100 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-teal-600 to-emerald-500 transition-all duration-300"
+                style={{ width: `${progress.progress_percent}%` }}
+              />
             </div>
-          </div>
-          <div className="mt-4 h-2.5 rounded-full bg-slate-100 overflow-hidden">
-            <div
-              className="h-full bg-gradient-to-r from-teal-600 to-emerald-500 transition-all duration-300"
-              style={{ width: `${progress.progress_percent}%` }}
-            />
-          </div>
-          <div className="mt-5 grid grid-cols-2 sm:grid-cols-6 gap-2">
-            {[
-              { n: 1, label: "1. Profile & GST", done: progress.steps[0]?.completed },
-              { n: 2, label: "2. Branch", done: progress.steps[1]?.completed },
-              { n: 3, label: "3. Floors & Tables", done: progress.steps[2]?.completed },
-              { n: 4, label: "4. Digital Menu", done: progress.steps[3]?.completed },
-              { n: 5, label: "5. QR Codes", done: progress.steps[5]?.completed },
-              { n: 6, label: "6. Go Live", done: progress.onboarding_completed },
-            ].map((s) => (
-              <button
-                key={s.n}
-                onClick={() => setActiveStep(s.n)}
-                className={`p-2.5 rounded-xl border text-left text-xs font-semibold flex items-center gap-1.5 ${
-                  activeStep === s.n
-                    ? "border-teal-600 bg-teal-50 text-teal-900 shadow-sm"
-                    : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                }`}
-              >
-                {s.done ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                ) : (
-                  <Circle className="w-4 h-4 text-slate-300 shrink-0" />
-                )}
-                <span className="truncate">{s.label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
 
-        {msg && <div className="mb-4 p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-medium">{msg}</div>}
-        {err && <div className="mb-4 p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-sm font-medium">{err}</div>}
-
-        <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm">
-          {activeStep === 1 && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                runAction(
-                  async () => {
-                    await apiRequest(API_V1, "/restaurant", {
-                      method: "PATCH",
-                      token: accessToken,
-                      body: {
-                        address: address.trim(),
-                        contact_phone: phone.trim(),
-                        gstin: gstin.trim() || null,
-                        default_tax_rate_bps: Math.round(parseFloat(taxRatePct || "0") * 100),
-                        service_charge_bps: Math.round(parseFloat(serviceChargePct || "0") * 100),
-                        onboarding_step: 2,
-                      },
-                    });
-                  },
-                  "Restaurant profile & GST configuration saved.",
-                  2
+            <nav className="space-y-1.5">
+              {wizardSteps.map((s) => {
+                const Icon = s.icon;
+                const active = activeStep === s.n;
+                return (
+                  <button
+                    key={s.n}
+                    onClick={() => setActiveStep(s.n)}
+                    className={`w-full p-3 rounded-2xl border text-left flex items-center gap-3 transition ${
+                      active
+                        ? "border-teal-600 bg-teal-50/70 shadow-xs"
+                        : "border-transparent hover:bg-stone-100/70"
+                    }`}
+                  >
+                    <div
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        s.done
+                          ? "bg-emerald-100 text-emerald-700"
+                          : active
+                          ? "bg-teal-700 text-white"
+                          : "bg-stone-100 text-slate-500"
+                      }`}
+                    >
+                      {s.done ? <CheckCircle2 className="w-4 h-4" /> : <Icon className="w-4 h-4" />}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className={`text-xs font-extrabold truncate ${active ? "text-teal-950" : "text-slate-800"}`}>
+                        {s.n}. {s.label}
+                      </div>
+                      <div className="text-[11px] text-slate-500">{s.sub}</div>
+                    </div>
+                    {!s.done && <Circle className="w-3.5 h-3.5 text-stone-300 shrink-0" />}
+                  </button>
                 );
-              }}
-              className="space-y-4 max-w-xl"
-            >
-              <h2 className="text-xl font-bold text-slate-900">Step 1: Restaurant Profile, Logo &amp; Tax Setup</h2>
+              })}
+            </nav>
+          </aside>
 
-              <div className="flex items-center gap-4 p-4 rounded-2xl bg-slate-50 border border-slate-200">
-                {restaurant?.logo_url ? (
-                  <img src={restaurant.logo_url} alt="Restaurant logo" className="w-14 h-14 rounded-2xl object-cover border border-slate-200" />
-                ) : (
-                  <div className="w-14 h-14 rounded-2xl bg-slate-200 flex items-center justify-center text-slate-500 text-xs font-bold">
-                    Logo
+          {/* Right Focused Setup Workspace */}
+          <section className="lg:col-span-8 space-y-4">
+            {msg && (
+              <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-semibold animate-fade-up no-print">
+                {msg}
+              </div>
+            )}
+            {err && (
+              <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-sm font-semibold animate-fade-up no-print">
+                {err}
+              </div>
+            )}
+
+            <div className="bg-white rounded-3xl border border-stone-200/90 p-6 sm:p-8 shadow-xs animate-fade-up">
+              {activeStep === 1 && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    runAction(
+                      async () => {
+                        await apiRequest(API_V1, "/restaurant", {
+                          method: "PATCH",
+                          token: accessToken,
+                          body: {
+                            address: address.trim(),
+                            contact_phone: phone.trim(),
+                            gstin: gstin.trim() || null,
+                            default_tax_rate_bps: Math.round(parseFloat(taxRatePct || "0") * 100),
+                            service_charge_bps: Math.round(parseFloat(serviceChargePct || "0") * 100),
+                            onboarding_step: 2,
+                          },
+                        });
+                      },
+                      "Restaurant profile & GST configuration saved.",
+                      2
+                    );
+                  }}
+                  className="space-y-5"
+                >
+                  <div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-teal-700">Step 1 of 6</div>
+                    <h2 className="text-2xl font-extrabold text-slate-900 mt-0.5">Restaurant Profile, Logo &amp; GST</h2>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Appears on your customer QR menus, public reservation links, and tax receipts.
+                    </p>
                   </div>
-                )}
-                <div>
-                  <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-xs font-semibold cursor-pointer">
-                    <Upload className="w-3.5 h-3.5" /> Upload Restaurant Logo
+
+                  <div className="flex items-center gap-4 p-4 rounded-2xl bg-stone-50 border border-stone-200">
+                    {restaurant?.logo_url ? (
+                      <img
+                        src={restaurant.logo_url}
+                        alt="Restaurant logo"
+                        className="w-16 h-16 rounded-2xl object-cover border border-stone-200 shadow-xs"
+                      />
+                    ) : (
+                      <div className="w-16 h-16 rounded-2xl bg-white border border-dashed border-stone-300 flex items-center justify-center text-slate-400 text-xs font-bold">
+                        Logo
+                      </div>
+                    )}
+                    <div>
+                      <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-stone-300 hover:bg-stone-100 text-xs font-bold cursor-pointer">
+                        <Upload className="w-3.5 h-3.5" /> Upload Restaurant Logo
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleLogoUpload(f);
+                          }}
+                        />
+                      </label>
+                      <p className="text-[11px] text-slate-500 mt-1">PNG, JPG, or WebP up to 5 MB.</p>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                      Full Restaurant Address
+                    </label>
                     <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      className="hidden"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) handleLogoUpload(f);
-                      }}
+                      required
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
+                      placeholder="Street address, area, city & postal code"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm"
                     />
-                  </label>
-                  <p className="text-[11px] text-slate-500 mt-1">PNG, JPG, or WebP (max 5 MB). Displayed on your customer QR menu.</p>
-                </div>
-              </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                        Contact Phone
+                      </label>
+                      <input
+                        required
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder="+91 98765 43210"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                        Default GST (%)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="0"
+                        max="28"
+                        value={taxRatePct}
+                        onChange={(e) => setTaxRatePct(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                        Service Charge (%)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="0"
+                        max="25"
+                        value={serviceChargePct}
+                        onChange={(e) => setServiceChargePct(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                      GSTIN (Optional)
+                    </label>
+                    <input
+                      value={gstin}
+                      onChange={(e) => setGstin(e.target.value)}
+                      placeholder="e.g. 36ABCDE1234F1Z5"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm uppercase font-mono"
+                    />
+                  </div>
+                  <button
+                    disabled={busy}
+                    className="px-6 py-3 rounded-2xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-extrabold inline-flex items-center gap-2 shadow-sm"
+                  >
+                    Save &amp; Continue <ArrowRight className="w-4 h-4" />
+                  </button>
+                </form>
+              )}
 
-              <div>
-                <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Full Address</label>
-                <input
-                  required
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder="Enter your restaurant street address & city"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Contact Phone</label>
-                  <input
-                    required
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+91 98765 43210"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Default GST (%)</label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="0"
-                    max="28"
-                    value={taxRatePct}
-                    onChange={(e) => setTaxRatePct(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Service Charge (%)</label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="0"
-                    max="25"
-                    value={serviceChargePct}
-                    onChange={(e) => setServiceChargePct(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">GSTIN (Optional)</label>
-                <input
-                  value={gstin}
-                  onChange={(e) => setGstin(e.target.value)}
-                  placeholder="e.g. 36ABCDE1234F1Z5"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm uppercase font-mono"
-                />
-              </div>
-              <button disabled={busy} className="px-5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold inline-flex items-center gap-2">
-                Save &amp; Continue <ArrowRight className="w-4 h-4" />
-              </button>
-            </form>
-          )}
-
-          {activeStep === 2 && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                runAction(
-                  async () => {
-                    await apiRequest(API_V1, "/branches", {
-                      method: "POST",
-                      token: accessToken,
-                      body: {
-                        name: branchName.trim(),
-                        code: branchCode.trim().toUpperCase(),
-                        address: branchAddress.trim() || address || undefined,
+              {activeStep === 2 && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    runAction(
+                      async () => {
+                        await apiRequest(API_V1, "/branches", {
+                          method: "POST",
+                          token: accessToken,
+                          body: {
+                            name: branchName.trim(),
+                            code: branchCode.trim().toUpperCase(),
+                            address: branchAddress.trim() || address || undefined,
+                          },
+                        });
+                        setBranchName("");
+                        setBranchCode("");
+                        setBranchAddress("");
                       },
-                    });
-                    setBranchName("");
-                    setBranchCode("");
-                    setBranchAddress("");
-                  },
-                  "Branch created successfully.",
-                  3
-                );
-              }}
-              className="space-y-4 max-w-xl"
-            >
-              <h2 className="text-xl font-bold text-slate-900">Step 2: Create Your Branch</h2>
-              {branches.length > 0 && (
-                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-900">
-                  Active branches: <strong>{branches.map((b) => `${b.name} (${b.code})`).join(", ")}</strong>
+                      "Branch created successfully.",
+                      3
+                    );
+                  }}
+                  className="space-y-5"
+                >
+                  <div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-teal-700">Step 2 of 6</div>
+                    <h2 className="text-2xl font-extrabold text-slate-900 mt-0.5">Create Your Branch</h2>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Each branch gets its own floors, tables, live KDS, waiter console, and online booking link.
+                    </p>
+                  </div>
+
+                  {branches.length > 0 && (
+                    <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-900">
+                      Active branch(es): <strong>{branches.map((b) => `${b.name} (${b.code})`).join(", ")}</strong>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                        Branch Name
+                      </label>
+                      <input
+                        required
+                        value={branchName}
+                        onChange={(e) => setBranchName(e.target.value)}
+                        placeholder="e.g. Jubilee Hills Main"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                        Short Code
+                      </label>
+                      <input
+                        required
+                        value={branchCode}
+                        onChange={(e) => setBranchCode(e.target.value)}
+                        placeholder="e.g. JBH1"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm uppercase font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                      Branch Address (Optional)
+                    </label>
+                    <input
+                      value={branchAddress}
+                      onChange={(e) => setBranchAddress(e.target.value)}
+                      placeholder="Leave blank to reuse main restaurant address"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-3">
+                    <button
+                      disabled={busy}
+                      className="px-6 py-3 rounded-2xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-extrabold"
+                    >
+                      Create Branch
+                    </button>
+                    {branches.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveStep(3)}
+                        className="px-5 py-3 rounded-2xl border border-stone-300 text-sm font-bold text-slate-700 hover:bg-stone-50"
+                      >
+                        Next Step →
+                      </button>
+                    )}
+                  </div>
+                </form>
+              )}
+
+              {activeStep === 3 && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!branches[0]) {
+                      setErr("Create a branch first in Step 2.");
+                      return;
+                    }
+                    runAction(
+                      async () => {
+                        const floor = await apiRequest<any>(API_V1, `/branches/${branches[0].id}/floors`, {
+                          method: "POST",
+                          token: accessToken,
+                          body: { name: floorName.trim(), floor_number: floors.length + 1, sort_order: floors.length },
+                        });
+                        await apiRequest(API_V1, `/floors/${floor.id}/tables/bulk`, {
+                          method: "POST",
+                          token: accessToken,
+                          body: {
+                            count: parseInt(tableCount, 10) || 5,
+                            prefix: `F${floors.length + 1}T`,
+                            start_number: 1,
+                            capacity: parseInt(tableCapacity, 10) || 4,
+                          },
+                        });
+                        setFloorName("");
+                      },
+                      "Floor, tables, and unique opaque QR codes created automatically!",
+                      4
+                    );
+                  }}
+                  className="space-y-5"
+                >
+                  <div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-teal-700">Step 3 of 6</div>
+                    <h2 className="text-2xl font-extrabold text-slate-900 mt-0.5">Add Floors &amp; Bulk Create Tables</h2>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Configured so far: <strong>{progress.counts.floors} floor(s)</strong> and{" "}
+                      <strong>{progress.counts.tables} table(s)</strong>. Every table automatically receives a secure
+                      256-bit QR code.
+                    </p>
+                  </div>
+
+                  {/* Quick Name Helper Chips */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-semibold text-slate-500">Quick name:</span>
+                    {["Ground Floor", "First Floor", "Outdoor Patio", "Rooftop Terrace", "VIP Lounge"].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setFloorName(preset)}
+                        className="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-teal-50 hover:text-teal-800 text-xs font-semibold text-slate-700"
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                        Floor Name
+                      </label>
+                      <input
+                        required
+                        value={floorName}
+                        onChange={(e) => setFloorName(e.target.value)}
+                        placeholder="e.g. Ground Floor"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                        Tables Count
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="100"
+                        value={tableCount}
+                        onChange={(e) => setTableCount(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                        Seats / Table
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="20"
+                        value={tableCapacity}
+                        onChange={(e) => setTableCapacity(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-3">
+                    <button
+                      disabled={busy}
+                      className="px-6 py-3 rounded-2xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-extrabold"
+                    >
+                      Create Floor &amp; Generate QRs
+                    </button>
+                    {progress.counts.tables > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveStep(4)}
+                        className="px-5 py-3 rounded-2xl border border-stone-300 text-sm font-bold text-slate-700 hover:bg-stone-50"
+                      >
+                        Next Step →
+                      </button>
+                    )}
+                  </div>
+                </form>
+              )}
+
+              {activeStep === 4 && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    runAction(
+                      async () => {
+                        let catId = categories.find((c) => c.name.toLowerCase() === catName.trim().toLowerCase())?.id;
+                        if (!catId) {
+                          const cat = await apiRequest<any>(API_V1, "/menu/categories", {
+                            method: "POST",
+                            token: accessToken,
+                            body: { name: catName.trim() },
+                          });
+                          catId = cat.id;
+                        }
+                        await apiRequest(API_V1, "/menu/items", {
+                          method: "POST",
+                          token: accessToken,
+                          body: {
+                            category_id: catId,
+                            name: dishName.trim(),
+                            description: dishDesc.trim() || undefined,
+                            base_price_minor: Math.round(parseFloat(dishPrice || "0") * 100),
+                            dietary_type: dishDiet,
+                            prep_time_minutes: 15,
+                          },
+                        });
+                        setDishName("");
+                        setDishPrice("");
+                        setDishDesc("");
+                      },
+                      "Dish added to your live digital menu! Add more dishes or continue to QR codes."
+                    );
+                  }}
+                  className="space-y-5"
+                >
+                  <div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-teal-700">Step 4 of 6</div>
+                    <h2 className="text-2xl font-extrabold text-slate-900 mt-0.5">Add Your Real Menu &amp; Prices</h2>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Currently <strong>{progress.counts.categories}</strong> categories and{" "}
+                      <strong>{progress.counts.menu_items}</strong> dishes live.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                        Category Name
+                      </label>
+                      <input
+                        required
+                        value={catName}
+                        onChange={(e) => setCatName(e.target.value)}
+                        placeholder="e.g. Starters, Biryani, Drinks"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                        Dish Name
+                      </label>
+                      <input
+                        required
+                        value={dishName}
+                        onChange={(e) => setDishName(e.target.value)}
+                        placeholder="e.g. Paneer Tikka"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                        Price ({restaurant?.currency || "INR"})
+                      </label>
+                      <input
+                        required
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={dishPrice}
+                        onChange={(e) => setDishPrice(e.target.value)}
+                        placeholder="e.g. 280"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                        Dietary Label
+                      </label>
+                      <select
+                        value={dishDiet}
+                        onChange={(e) => setDishDiet(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm bg-white"
+                      >
+                        <option value="VEG">Vegetarian</option>
+                        <option value="NON_VEG">Non-Vegetarian</option>
+                        <option value="EGGETARIAN">Eggetarian</option>
+                        <option value="VEGAN">Vegan</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                      Description (Optional)
+                    </label>
+                    <input
+                      value={dishDesc}
+                      onChange={(e) => setDishDesc(e.target.value)}
+                      placeholder="Ingredients, spice level, or serving size"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-3">
+                    <button
+                      disabled={busy}
+                      className="px-6 py-3 rounded-2xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-extrabold"
+                    >
+                      + Add Dish
+                    </button>
+                    {progress.counts.menu_items > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveStep(5)}
+                        className="px-5 py-3 rounded-2xl border border-stone-300 text-sm font-bold text-slate-700 hover:bg-stone-50"
+                      >
+                        View QR Tabletop Stands →
+                      </button>
+                    )}
+                  </div>
+                </form>
+              )}
+
+              {activeStep === 5 && (
+                <div className="space-y-5">
+                  <div className="flex items-start justify-between flex-wrap gap-3">
+                    <div>
+                      <div className="text-xs font-bold uppercase tracking-wider text-teal-700">Step 5 of 6</div>
+                      <h2 className="text-2xl font-extrabold text-slate-900 mt-0.5">
+                        Scannable Tabletop QR Stands ({qrList.length})
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Scan directly with a phone camera or print this sheet for your tables.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 no-print">
+                      <input
+                        value={qrBaseUrl}
+                        onChange={(e) => setQrBaseUrl(e.target.value)}
+                        placeholder="https://your-domain.com"
+                        className="px-3 py-2 rounded-xl border border-stone-300 text-xs font-mono w-56"
+                        title="Public Base URL encoded into QR codes"
+                      />
+                      <button
+                        onClick={() => window.print()}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold"
+                      >
+                        <Printer className="w-3.5 h-3.5" /> Print Sheet
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 max-h-[28rem] overflow-y-auto pr-1">
+                    {qrList.map((q) => {
+                      const base = (qrBaseUrl || resolveLiveQrBaseUrl()).replace(/\/$/, "");
+                      const svgSrc = `${API_V1}/public/qr/${q.token}/svg?base_url=${encodeURIComponent(base)}`;
+                      const scanHref = `${base}/q/${q.token}`;
+                      return (
+                        <div
+                          key={q.id}
+                          className="print-card rounded-2xl overflow-hidden border border-stone-200 bg-white text-center shadow-xs"
+                        >
+                          <div className="bg-teal-800 text-white py-2 px-3 text-[10px] font-extrabold uppercase tracking-wider truncate">
+                            {restaurant?.name}
+                          </div>
+                          <div className="p-3.5 flex flex-col items-center gap-1.5">
+                            <img src={svgSrc} alt={`QR code for ${q.table_code}`} className="w-28 h-28" />
+                            <div className="text-sm font-black text-slate-900">TABLE {q.table_code}</div>
+                            <div className="text-[11px] text-slate-500">{q.floor_name}</div>
+                            <a
+                              href={scanHref}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-xs font-bold text-teal-700 hover:underline no-print"
+                            >
+                              Open Menu →
+                            </a>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    onClick={() => setActiveStep(6)}
+                    className="px-6 py-3 rounded-2xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-extrabold no-print"
+                  >
+                    Continue to Launch →
+                  </button>
                 </div>
               )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Branch Name</label>
-                  <input
-                    required
-                    value={branchName}
-                    onChange={(e) => setBranchName(e.target.value)}
-                    placeholder="e.g. Hyderabad - Jubilee Hills"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Short Code</label>
-                  <input
-                    required
-                    value={branchCode}
-                    onChange={(e) => setBranchCode(e.target.value)}
-                    placeholder="e.g. HYD1"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm uppercase font-mono"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Branch Address (Optional)</label>
-                <input
-                  value={branchAddress}
-                  onChange={(e) => setBranchAddress(e.target.value)}
-                  placeholder="Leave blank to use main restaurant address"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                />
-              </div>
-              <div className="flex gap-3">
-                <button disabled={busy} className="px-5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold">
-                  Create Branch
-                </button>
-                {branches.length > 0 && (
-                  <button type="button" onClick={() => setActiveStep(3)} className="px-4 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold">
-                    Next Step →
-                  </button>
-                )}
-              </div>
-            </form>
-          )}
 
-          {activeStep === 3 && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!branches[0]) {
-                  setErr("Create a branch first in Step 2.");
-                  return;
-                }
-                runAction(
-                  async () => {
-                    const floor = await apiRequest<any>(API_V1, `/branches/${branches[0].id}/floors`, {
-                      method: "POST",
-                      token: accessToken,
-                      body: { name: floorName.trim(), floor_number: floors.length + 1, sort_order: floors.length },
-                    });
-                    await apiRequest(API_V1, `/floors/${floor.id}/tables/bulk`, {
-                      method: "POST",
-                      token: accessToken,
-                      body: {
-                        count: parseInt(tableCount, 10) || 5,
-                        prefix: `F${floors.length + 1}T`,
-                        start_number: 1,
-                        capacity: parseInt(tableCapacity, 10) || 4,
-                      },
-                    });
-                    setFloorName("");
-                  },
-                  "Floor, tables, and unique opaque QR codes created automatically!",
-                  4
-                );
-              }}
-              className="space-y-4 max-w-xl"
-            >
-              <h2 className="text-xl font-bold text-slate-900">Step 3: Add Floors &amp; Bulk Create Tables</h2>
-              <p className="text-sm text-slate-600">
-                Every table automatically gets its own secure, scannable QR code. Configured so far:{" "}
-                <strong>{progress.counts.floors} floor(s)</strong> and <strong>{progress.counts.tables} table(s)</strong>.
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Floor Name</label>
-                  <input
-                    required
-                    value={floorName}
-                    onChange={(e) => setFloorName(e.target.value)}
-                    placeholder="e.g. Ground Floor"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Tables Count</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="100"
-                    value={tableCount}
-                    onChange={(e) => setTableCount(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Seats / Table</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="20"
-                    value={tableCapacity}
-                    onChange={(e) => setTableCapacity(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                  />
-                </div>
-              </div>
-              <div className="flex gap-3">
-                <button disabled={busy} className="px-5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold">
-                  Create Floor &amp; Generate QRs
-                </button>
-                {progress.counts.tables > 0 && (
-                  <button type="button" onClick={() => setActiveStep(4)} className="px-4 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold">
-                    Next Step →
-                  </button>
-                )}
-              </div>
-            </form>
-          )}
+              {activeStep === 6 && (
+                <div className="space-y-5">
+                  <div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-emerald-700">Final Step</div>
+                    <h2 className="text-2xl font-extrabold text-slate-900 mt-0.5">
+                      Open Your Restaurant for Live Service
+                    </h2>
+                    <p className="text-sm text-slate-600 mt-1">
+                      Review your real configured setup below before opening your live Management Dashboard.
+                    </p>
+                  </div>
 
-          {activeStep === 4 && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                runAction(
-                  async () => {
-                    let catId = categories.find((c) => c.name.toLowerCase() === catName.trim().toLowerCase())?.id;
-                    if (!catId) {
-                      const cat = await apiRequest<any>(API_V1, "/menu/categories", {
-                        method: "POST",
-                        token: accessToken,
-                        body: { name: catName.trim() },
-                      });
-                      catId = cat.id;
-                    }
-                    await apiRequest(API_V1, "/menu/items", {
-                      method: "POST",
-                      token: accessToken,
-                      body: {
-                        category_id: catId,
-                        name: dishName.trim(),
-                        description: dishDesc.trim() || undefined,
-                        base_price_minor: Math.round(parseFloat(dishPrice || "0") * 100),
-                        dietary_type: dishDiet,
-                        prep_time_minutes: 15,
-                      },
-                    });
-                    setDishName("");
-                    setDishPrice("");
-                    setDishDesc("");
-                  },
-                  "Dish added to your live digital menu! Add more dishes or continue to QR codes."
-                );
-              }}
-              className="space-y-4 max-w-xl"
-            >
-              <h2 className="text-xl font-bold text-slate-900">Step 4: Add Your Real Menu &amp; Prices</h2>
-              <p className="text-sm text-slate-600">
-                Currently <strong>{progress.counts.categories}</strong> categories and <strong>{progress.counts.menu_items}</strong> dishes.
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Category Name</label>
-                  <input
-                    required
-                    value={catName}
-                    onChange={(e) => setCatName(e.target.value)}
-                    placeholder="e.g. Starters, Biryani, Drinks"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Dish Name</label>
-                  <input
-                    required
-                    value={dishName}
-                    onChange={(e) => setDishName(e.target.value)}
-                    placeholder="e.g. Paneer Tikka"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">
-                    Price ({restaurant?.currency || "INR"})
-                  </label>
-                  <input
-                    required
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={dishPrice}
-                    onChange={(e) => setDishPrice(e.target.value)}
-                    placeholder="e.g. 280"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Dietary Label</label>
-                  <select value={dishDiet} onChange={(e) => setDishDiet(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white">
-                    <option value="VEG">Vegetarian</option>
-                    <option value="NON_VEG">Non-Vegetarian</option>
-                    <option value="EGGETARIAN">Eggetarian</option>
-                    <option value="VEGAN">Vegan</option>
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Description (Optional)</label>
-                <input
-                  value={dishDesc}
-                  onChange={(e) => setDishDesc(e.target.value)}
-                  placeholder="Ingredients, spice level, or serving size"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                />
-              </div>
-              <div className="flex gap-3">
-                <button disabled={busy} className="px-5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold">
-                  + Add Dish
-                </button>
-                {progress.counts.menu_items > 0 && (
-                  <button type="button" onClick={() => setActiveStep(5)} className="px-4 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold">
-                    View QR Codes →
-                  </button>
-                )}
-              </div>
-            </form>
-          )}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    {[
+                      { label: "Branches", val: progress.counts.branches },
+                      { label: "Floors", val: progress.counts.floors },
+                      { label: "QR Tables", val: progress.counts.tables },
+                      { label: "Menu Dishes", val: progress.counts.menu_items },
+                    ].map((stat) => (
+                      <div key={stat.label} className="p-4 rounded-2xl bg-stone-50 border border-stone-200 text-center">
+                        <div className="text-2xl font-black font-mono text-slate-900">{stat.val}</div>
+                        <div className="text-xs text-slate-500 font-medium mt-0.5">{stat.label}</div>
+                      </div>
+                    ))}
+                  </div>
 
-          {activeStep === 5 && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between flex-wrap gap-3">
-                <div>
-                  <h2 className="text-xl font-bold text-slate-900">Step 5: Your Real Scannable Table QR Codes ({qrList.length})</h2>
-                  <p className="text-sm text-slate-600">Scan any QR code directly with a real smartphone camera or print this sheet for tabletop stands.</p>
-                </div>
-                <div className="flex items-center gap-2 no-print">
-                  <input
-                    value={qrBaseUrl}
-                    onChange={(e) => setQrBaseUrl(e.target.value)}
-                    placeholder="https://your-domain.com"
-                    className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono w-64"
-                    title="Public Base URL encoded into QR codes"
-                  />
                   <button
-                    onClick={() => window.print()}
-                    className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold"
+                    disabled={busy}
+                    onClick={() =>
+                      runAction(async () => {
+                        await apiRequest(API_V1, "/restaurant/onboarding/complete", {
+                          method: "POST",
+                          token: accessToken,
+                        });
+                        await refreshProfile();
+                        router.push("/dashboard");
+                      }, "Restaurant is now live!")
+                    }
+                    className="px-7 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold inline-flex items-center gap-2 shadow-lg shadow-emerald-900/15"
                   >
-                    Print QR Stands
+                    <Rocket className="w-4 h-4" /> Launch Restaurant Dashboard
                   </button>
                 </div>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4 max-h-[28rem] overflow-y-auto pr-1">
-                {qrList.map((q) => {
-                  const base = (qrBaseUrl || resolveLiveQrBaseUrl()).replace(/\/$/, "");
-                  const svgSrc = `${API_V1}/public/qr/${q.token}/svg?base_url=${encodeURIComponent(base)}`;
-                  const scanHref = `${base}/q/${q.token}`;
-                  return (
-                    <div key={q.id} className="print-card p-4 rounded-2xl border border-slate-200 bg-white flex flex-col items-center text-center gap-2 shadow-sm">
-                      <div className="text-[11px] font-bold uppercase tracking-wider text-teal-700">{restaurant?.name}</div>
-                      <img src={svgSrc} alt={`QR code for ${q.table_code}`} className="w-32 h-32" />
-                      <div className="text-sm font-extrabold text-slate-900">{q.table_code} · {q.table_name}</div>
-                      <div className="text-xs text-slate-500">{q.floor_name}</div>
-                      <a
-                        href={scanHref}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-xs font-semibold text-teal-700 hover:underline no-print"
-                      >
-                        Open Menu →
-                      </a>
-                    </div>
-                  );
-                })}
-              </div>
-              <button
-                onClick={() => setActiveStep(6)}
-                className="px-5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold no-print"
-              >
-                Continue to Launch →
-              </button>
+              )}
             </div>
-          )}
-
-          {activeStep === 6 && (
-            <div className="space-y-4 max-w-lg">
-              <h2 className="text-xl font-bold text-slate-900">Step 6: Open Your Restaurant for Live Operations</h2>
-              <p className="text-sm text-slate-600">
-                Your branches, floors, scannable table QR codes, taxes, and digital menu are configured. Launch now to
-                open your live Owner &amp; Manager Dashboard.
-              </p>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  runAction(async () => {
-                    await apiRequest(API_V1, "/restaurant/onboarding/complete", { method: "POST", token: accessToken });
-                    await refreshProfile();
-                    router.push("/dashboard");
-                  }, "Restaurant is now live!")
-                }
-                className="px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold inline-flex items-center gap-2 shadow-sm"
-              >
-                <Rocket className="w-4 h-4" /> Launch Restaurant Dashboard
-              </button>
-            </div>
-          )}
+          </section>
         </div>
       </main>
     </div>

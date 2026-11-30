@@ -10,6 +10,7 @@ import {
   Eye,
   EyeOff,
   Loader2,
+  Sparkles,
   UtensilsCrossed,
 } from "lucide-react";
 import { API_V1 } from "@/lib/config";
@@ -71,27 +72,35 @@ function LoginForm() {
   };
 
   return (
-    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-[#f6f8fa]">
-      {/* Brand Panel */}
-      <div className="hidden lg:flex lg:col-span-5 bg-gradient-to-br from-teal-800 via-teal-900 to-slate-950 text-white p-12 flex-col justify-between">
+    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-[#faf9f6]">
+      {/* Luxury Brand Panel */}
+      <div className="hidden lg:flex lg:col-span-5 hero-mesh text-white p-12 flex-col justify-between">
         <Link href="/" className="flex items-center gap-2.5">
-          <div className="w-10 h-10 rounded-xl bg-white/15 backdrop-blur flex items-center justify-center">
+          <div className="w-10 h-10 rounded-xl bg-emerald-400 text-slate-950 flex items-center justify-center shadow-md">
             <UtensilsCrossed className="w-5 h-5" />
           </div>
-          <span className="font-extrabold text-xl tracking-tight">DineOS</span>
+          <div>
+            <span className="font-extrabold text-xl tracking-tight block">DineOS</span>
+            <span className="text-[10px] uppercase tracking-widest text-emerald-300/80 font-semibold block">
+              Hospitality OS
+            </span>
+          </div>
         </Link>
 
         <div className="space-y-6">
-          <h1 className="text-3xl font-extrabold leading-tight">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-xs font-bold text-amber-300">
+            <Sparkles className="w-3.5 h-3.5" /> Built for real restaurants
+          </div>
+          <h1 className="text-3xl xl:text-4xl font-extrabold leading-tight tracking-tight">
             One platform for guests, waiters, kitchen, cashiers, and owners.
           </h1>
-          <ul className="space-y-3 text-sm text-teal-100">
+          <ul className="space-y-3.5 text-sm text-emerald-100/90">
             {[
-              "Unique opaque QR codes for every floor & table",
-              "Real-time Kitchen Display & waiter service alerts",
+              "Unique printable QR tabletop stands for every floor & table",
+              "Real-time dark-mode Kitchen Display & waiter service alerts",
               "Waiter Online / Cash / UPI / Card settlement & instant receipts",
-              "Multi-tenant isolation with 12 granular staff roles",
-              "100% real SQL analytics & recipe-linked inventory",
+              "Multi-tenant isolation with 12 granular role permissions",
+              "100% real SQL analytics & recipe-linked stock control",
             ].map((item) => (
               <li key={item} className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 mt-0.5 shrink-0" />
@@ -101,12 +110,12 @@ function LoginForm() {
           </ul>
         </div>
 
-        <p className="text-xs text-teal-200/70">DineOS Commercial Restaurant SaaS</p>
+        <p className="text-xs text-emerald-200/60">DineOS Commercial Restaurant SaaS · Real Operational Data</p>
       </div>
 
       {/* Form Panel */}
       <div className="lg:col-span-7 flex items-center justify-center p-6 sm:p-10">
-        <div className="w-full max-w-md bg-white rounded-3xl border border-slate-200 shadow-sm p-8">
+        <div className="w-full max-w-md bg-white rounded-3xl border border-stone-200/90 shadow-xl shadow-stone-900/5 p-8 animate-fade-up">
           <Link href="/" className="flex lg:hidden items-center justify-center gap-2 mb-6">
             <div className="w-9 h-9 rounded-xl bg-teal-700 text-white flex items-center justify-center">
               <UtensilsCrossed className="w-5 h-5" />
@@ -115,25 +124,25 @@ function LoginForm() {
           </Link>
 
           <div className="mb-6">
-            <h2 className="text-2xl font-extrabold text-slate-900">
-              {mode === "register" ? "Create your restaurant account" : "Welcome back"}
+            <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight">
+              {mode === "register" ? "Launch your restaurant" : "Welcome back"}
             </h2>
             <p className="text-sm text-slate-500 mt-1">
               {mode === "register"
-                ? "Start cleanly with your real branches, tables, menu, and QR codes."
-                : "Sign in with your Owner, Manager, Admin, Kitchen, Waiter, or Cashier account."}
+                ? "Create your isolated business workspace and configure your real tables & menu."
+                : "Sign in with your Owner, Manager, Admin, Kitchen, Waiter, or Cashier credentials."}
             </p>
           </div>
 
-          <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 mb-6">
+          <div className="grid grid-cols-2 p-1 rounded-2xl bg-stone-100 mb-6">
             <button
               type="button"
               onClick={() => {
                 setMode("login");
                 setError(null);
               }}
-              className={`py-2 text-sm font-semibold rounded-lg ${
-                mode === "login" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"
+              className={`py-2.5 text-xs font-extrabold rounded-xl ${
+                mode === "login" ? "bg-white text-slate-900 shadow-xs" : "text-slate-500 hover:text-slate-800"
               }`}
             >
               Sign In
@@ -144,8 +153,8 @@ function LoginForm() {
                 setMode("register");
                 setError(null);
               }}
-              className={`py-2 text-sm font-semibold rounded-lg ${
-                mode === "register" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"
+              className={`py-2.5 text-xs font-extrabold rounded-xl ${
+                mode === "register" ? "bg-white text-slate-900 shadow-xs" : "text-slate-500 hover:text-slate-800"
               }`}
             >
               Register Restaurant
@@ -153,7 +162,10 @@ function LoginForm() {
           </div>
 
           {error && (
-            <div role="alert" className="mb-4 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm flex items-start gap-2">
+            <div
+              role="alert"
+              className="mb-4 p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-start gap-2"
+            >
               <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
               <span>{error}</span>
             </div>
@@ -163,7 +175,7 @@ function LoginForm() {
             {mode === "register" && (
               <>
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600 mb-1.5">
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
                     Your Full Name
                   </label>
                   <input
@@ -172,11 +184,11 @@ function LoginForm() {
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Enter your full name"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:border-teal-600 outline-none"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 bg-stone-50/40 focus:bg-white text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600 mb-1.5">
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
                     Restaurant Business Name
                   </label>
                   <input
@@ -185,12 +197,12 @@ function LoginForm() {
                     value={restaurantName}
                     onChange={(e) => setRestaurantName(e.target.value)}
                     placeholder="Enter your restaurant name"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:border-teal-600 outline-none"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 bg-stone-50/40 focus:bg-white text-sm"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600 mb-1.5">
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
                       Phone Number
                     </label>
                     <input
@@ -198,17 +210,17 @@ function LoginForm() {
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder="+91 98765 43210"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:border-teal-600 outline-none"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 bg-stone-50/40 focus:bg-white text-sm"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600 mb-1.5">
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
                       Currency
                     </label>
                     <select
                       value={currency}
                       onChange={(e) => setCurrency(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm bg-white"
                     >
                       <option value="INR">INR (₹)</option>
                       <option value="USD">USD ($)</option>
@@ -219,13 +231,13 @@ function LoginForm() {
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600 mb-1.5">
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
                     Timezone
                   </label>
                   <select
                     value={timezone}
                     onChange={(e) => setTimezone(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm bg-white"
                   >
                     <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
                     <option value="Asia/Dubai">Asia/Dubai (GST)</option>
@@ -238,7 +250,7 @@ function LoginForm() {
             )}
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600 mb-1.5">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
                 Email Address
               </label>
               <input
@@ -247,12 +259,12 @@ function LoginForm() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@yourrestaurant.com"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:border-teal-600 outline-none"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 bg-stone-50/40 focus:bg-white text-sm"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600 mb-1.5">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
                 Password
               </label>
               <div className="relative">
@@ -263,7 +275,7 @@ function LoginForm() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Minimum 8 characters"
-                  className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-slate-300 text-sm focus:border-teal-600 outline-none"
+                  className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-stone-300 bg-stone-50/40 focus:bg-white text-sm"
                 />
                 <button
                   type="button"
@@ -279,10 +291,10 @@ function LoginForm() {
             <button
               type="submit"
               disabled={submitting}
-              className="w-full py-3 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm"
+              className="w-full py-3.5 rounded-2xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-md shadow-teal-900/15"
             >
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-              {mode === "register" ? "Create Account & Begin Setup" : "Sign In"}
+              {mode === "register" ? "Create Account & Begin Setup" : "Sign In to Workspace"}
             </button>
           </form>
         </div>
@@ -293,7 +305,13 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-slate-500">Loading...</div>}>
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center bg-[#faf9f6] text-slate-500">
+          <Loader2 className="w-6 h-6 animate-spin mr-2 text-teal-700" /> Loading...
+        </div>
+      }
+    >
       <LoginForm />
     </Suspense>
   );

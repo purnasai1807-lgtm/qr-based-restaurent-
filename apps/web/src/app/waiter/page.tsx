@@ -5,12 +5,15 @@ import { useRouter } from "next/navigation";
 import { apiRequest } from "@dineos/api-client";
 import { formatMinorCurrency, TABLE_STATUS_META } from "@dineos/ui";
 import {
+  Banknote,
   BellRing,
   Check,
   CheckCircle2,
   CreditCard,
+  Globe,
   Loader2,
   RefreshCw,
+  Smartphone,
   Sparkles,
   UserPlus,
   Users,
@@ -21,12 +24,13 @@ import { API_V1, getWsBaseUrl } from "@/lib/config";
 import { useAuth } from "@/lib/auth-context";
 import { useRealtimeSocket } from "@/lib/use-websocket";
 import { TopNav } from "@/components/TopNav";
+import { PageSkeleton } from "@/components/Skeletons";
 
 const WAITER_PAYMENT_METHODS = [
-  { id: "ONLINE", label: "Online" },
-  { id: "CASH", label: "Cash" },
-  { id: "UPI", label: "UPI" },
-  { id: "CARD", label: "Card" },
+  { id: "ONLINE", label: "Online", icon: Globe },
+  { id: "CASH", label: "Cash", icon: Banknote },
+  { id: "UPI", label: "UPI", icon: Smartphone },
+  { id: "CARD", label: "Card", icon: CreditCard },
 ] as const;
 
 export default function WaiterPage() {
@@ -145,11 +149,9 @@ export default function WaiterPage() {
 
   if (loading || (!branchesLoaded && !err) || (branches.length > 0 && !data && !err)) {
     return (
-      <div className="min-h-screen bg-slate-50">
+      <div className="min-h-screen bg-[#faf9f6]">
         <TopNav />
-        <div className="py-24 flex items-center justify-center text-slate-500">
-          <Loader2 className="w-6 h-6 animate-spin mr-2 text-teal-700" /> Loading waiter console...
-        </div>
+        <PageSkeleton cards={4} />
       </div>
     );
   }
@@ -197,7 +199,7 @@ export default function WaiterPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-[#faf9f6]">
       <TopNav />
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
         {/* Header */}
@@ -343,24 +345,28 @@ export default function WaiterPage() {
                     </div>
 
                     {!paid ? (
-                      <div className="grid grid-cols-4 gap-2 pt-1">
-                        {WAITER_PAYMENT_METHODS.map((pm) => (
-                          <button
-                            key={pm.id}
-                            disabled={busyId === `${s.id}:${pm.id}`}
-                            onClick={() =>
-                              run(
-                                `${s.id}:${pm.id}`,
-                                `/waiter/sessions/${s.id}/collect-payment`,
-                                { method: pm.id },
-                                `${s.table_code} marked PAID via ${pm.label}. Receipt is now live on the customer's phone.`
-                              )
-                            }
-                            className="py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-bold transition shadow-xs"
-                          >
-                            {busyId === `${s.id}:${pm.id}` ? "..." : pm.label}
-                          </button>
-                        ))}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                        {WAITER_PAYMENT_METHODS.map((pm) => {
+                          const Icon = pm.icon;
+                          return (
+                            <button
+                              key={pm.id}
+                              disabled={busyId === `${s.id}:${pm.id}`}
+                              onClick={() =>
+                                run(
+                                  `${s.id}:${pm.id}`,
+                                  `/waiter/sessions/${s.id}/collect-payment`,
+                                  { method: pm.id },
+                                  `${s.table_code} marked PAID via ${pm.label}. Receipt is now live on the customer's phone.`
+                                )
+                              }
+                              className="py-2.5 px-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-extrabold transition shadow-xs inline-flex items-center justify-center gap-1.5"
+                            >
+                              <Icon className="w-3.5 h-3.5" />
+                              {busyId === `${s.id}:${pm.id}` ? "..." : pm.label}
+                            </button>
+                          );
+                        })}
                       </div>
                     ) : (
                       <button

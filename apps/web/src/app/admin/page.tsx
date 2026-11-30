@@ -17,6 +17,7 @@ import {
 import { API_V1 } from "@/lib/config";
 import { useAuth } from "@/lib/auth-context";
 import { TopNav } from "@/components/TopNav";
+import { PageSkeleton } from "@/components/Skeletons";
 
 export default function SaasAdminPage() {
   const { accessToken, loading, hasPermission } = useAuth();
@@ -94,15 +95,16 @@ export default function SaasAdminPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-slate-500">
-        <Loader2 className="w-6 h-6 animate-spin mr-2 text-teal-700" /> Loading SaaS Console...
+      <div className="min-h-screen bg-[#faf9f6]">
+        <TopNav />
+        <PageSkeleton cards={4} />
       </div>
     );
   }
 
   if (!hasAdminAccess) {
     return (
-      <div className="min-h-screen bg-slate-50">
+      <div className="min-h-screen bg-[#faf9f6]">
         <TopNav />
         <main className="max-w-md mx-auto px-4 py-16">
           <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center shadow-xs space-y-4">
@@ -124,7 +126,7 @@ export default function SaasAdminPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-[#faf9f6]">
       <TopNav />
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
         <div className="flex items-center gap-3.5">

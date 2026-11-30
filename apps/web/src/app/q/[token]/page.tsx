@@ -587,31 +587,53 @@ export default function CustomerQrPage() {
     }));
 
   return (
-    <div className="min-h-screen bg-white pb-32 max-w-xl mx-auto shadow-sm relative">
+    <div className="min-h-screen bg-[#faf9f6] sm:py-4">
+    <div className="min-h-screen sm:min-h-[calc(100vh-2rem)] bg-white sm:rounded-3xl sm:border sm:border-stone-200 pb-36 max-w-xl mx-auto shadow-xl shadow-stone-900/5 relative overflow-x-clip">
       {/* Sticky Brand Header */}
-      <header className="sticky top-0 z-20 text-white px-4 py-3.5 shadow-sm no-print" style={{ backgroundColor: brandColor }}>
+      <header
+        className="sticky top-0 z-20 text-white px-4 py-3.5 shadow-md no-print"
+        style={{ background: `linear-gradient(135deg, ${brandColor}, #083b36)` }}
+      >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            {qrState.restaurant.logo_url && (
+            {qrState.restaurant.logo_url ? (
               <img
                 src={qrState.restaurant.logo_url}
                 alt={qrState.restaurant.name}
-                className="w-9 h-9 rounded-xl object-cover border border-white/30 shrink-0"
+                className="w-10 h-10 rounded-xl object-cover border border-white/30 shrink-0 shadow-xs"
               />
+            ) : (
+              <div className="w-10 h-10 rounded-xl bg-white/15 backdrop-blur flex items-center justify-center shrink-0">
+                <Utensils className="w-5 h-5 text-white" />
+              </div>
             )}
             <div className="min-w-0">
-              <h1 className="font-extrabold text-base leading-tight truncate">{qrState.restaurant.name}</h1>
-              <p className="text-xs text-white/90 truncate">
-                {qrState.table.name} ({qrState.table.code}) · PIN:{" "}
-                <strong className="font-mono">{sessionData.join_pin}</strong>
-              </p>
+              <h1 className="font-extrabold text-[15px] leading-tight truncate">{qrState.restaurant.name}</h1>
+              <div className="flex items-center gap-1.5 text-[11px] text-white/90 mt-0.5">
+                <span className="truncate font-medium">
+                  {qrState.table.name} ({qrState.table.code})
+                </span>
+                {sessionData.join_pin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(sessionData.join_pin).catch(() => {});
+                      showToast(`Table PIN ${sessionData.join_pin} copied — share with friends at your table!`);
+                    }}
+                    className="px-1.5 py-0.5 rounded-md bg-white/15 hover:bg-white/25 font-mono font-bold text-[10px] shrink-0"
+                    title="Tap to copy table PIN"
+                  >
+                    PIN {sessionData.join_pin}
+                  </button>
+                )}
+              </div>
             </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setLocale((l) => (l === "en" ? "hi" : "en"))}
-              className="px-2 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-[11px] font-bold inline-flex items-center gap-1"
+              className="px-2.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-[11px] font-bold inline-flex items-center gap-1"
               title="Switch Language"
             >
               <Globe className="w-3.5 h-3.5" /> {locale === "en" ? "हिं" : "EN"}
@@ -619,7 +641,7 @@ export default function CustomerQrPage() {
             <button
               onClick={() => handleServiceRequest("CALL_WAITER")}
               disabled={busy}
-              className="px-3 py-1.5 rounded-full bg-white/20 hover:bg-white/30 text-xs font-bold inline-flex items-center gap-1"
+              className="px-3 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1 shadow-xs"
             >
               <Bell className="w-3.5 h-3.5" /> {t("request_waiter", locale)}
             </button>
@@ -717,65 +739,112 @@ export default function CustomerQrPage() {
                       <span className="text-xs text-slate-400 font-medium">{cat.items.length} items</span>
                     </div>
                     <div className="space-y-3">
-                      {cat.items.map((item: any) => (
-                        <div
-                          key={item.id}
-                          className={`p-3.5 rounded-2xl border flex items-start justify-between gap-3 ${
-                            item.is_available
-                              ? "bg-white border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
-                              : "bg-slate-50 border-slate-200 opacity-60"
-                          }`}
-                        >
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2">
-                              <DietaryBadge type={item.dietary_type} />
-                              <h3 className="font-bold text-slate-900 text-sm leading-snug">{item.name}</h3>
-                            </div>
-                            {item.description && (
-                              <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">{item.description}</p>
-                            )}
-                            <div className="mt-2.5 flex flex-wrap items-center gap-2.5 text-xs">
-                              <span className="font-extrabold font-mono text-slate-900 text-sm">
-                                {formatMinorCurrency(item.base_price_minor, currency)}
-                              </span>
-                              <span className="text-slate-400">~{item.prep_time_minutes} min</span>
-                              {(item.variants?.length > 0 || item.addons?.length > 0) && (
-                                <span className="text-[11px] text-teal-700 font-semibold">Customizable</span>
-                              )}
-                              {!item.is_available && (
-                                <span className="text-rose-600 font-bold">Out of stock</span>
-                              )}
-                            </div>
-                          </div>
+                      {cat.items.map((item: any) => {
+                        const isCustomizable = (item.variants?.length || 0) > 0 || (item.addons?.length || 0) > 0;
+                        const simpleKey = `${item.id}|||`;
+                        const simpleCartLine = !isCustomizable ? cart.find((c) => c.key === simpleKey) : null;
+                        const itemCartQty = cart
+                          .filter((c) => c.menu_item_id === item.id)
+                          .reduce((s, c) => s + c.quantity, 0);
 
-                          <div className="flex flex-col items-center gap-2 shrink-0">
-                            {item.image_url && (
-                              <img
-                                src={item.image_url}
-                                alt={item.name}
-                                className="w-20 h-20 rounded-xl object-cover border border-slate-200"
-                              />
-                            )}
-                            <button
-                              disabled={!item.is_available}
-                              onClick={() => {
-                                if (item.variants?.length > 0 || item.addons?.length > 0) {
-                                  setCustomizingItem(item);
-                                  setSelVariantId(item.variants?.find((v: any) => v.is_default)?.id || item.variants?.[0]?.id);
-                                  setSelAddonIds([]);
-                                  setItemNote("");
-                                } else {
-                                  addItemToCart(item);
-                                }
-                              }}
-                              style={{ backgroundColor: item.is_available ? brandColor : undefined }}
-                              className="px-4 py-2 rounded-xl text-white disabled:bg-slate-300 text-xs font-bold min-h-[38px] min-w-[78px] shadow-sm"
-                            >
-                              + Add
-                            </button>
+                        return (
+                          <div
+                            key={item.id}
+                            className={`p-4 rounded-2xl border flex items-start justify-between gap-3.5 transition ${
+                              item.is_available
+                                ? "bg-white border-stone-200/90 shadow-xs hover:border-teal-600/30"
+                                : "bg-stone-50 border-stone-200 opacity-60"
+                            }`}
+                          >
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2">
+                                <DietaryBadge type={item.dietary_type} />
+                                <h3 className="font-extrabold text-slate-900 text-[15px] leading-snug">{item.name}</h3>
+                              </div>
+                              {item.description && (
+                                <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
+                                  {item.description}
+                                </p>
+                              )}
+                              <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
+                                <span className="font-black font-mono text-slate-900 text-[15px]">
+                                  {formatMinorCurrency(item.base_price_minor, currency)}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-stone-100 text-slate-500 text-[11px] font-medium">
+                                  ~{item.prep_time_minutes}m
+                                </span>
+                                {isCustomizable && (
+                                  <span className="text-[11px] text-teal-700 font-bold">Customizable</span>
+                                )}
+                                {!item.is_available && (
+                                  <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[11px] font-bold">
+                                    Sold Out
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex flex-col items-center gap-2 shrink-0 w-24">
+                              {item.image_url ? (
+                                <img
+                                  src={item.image_url}
+                                  alt={item.name}
+                                  className="w-24 h-20 rounded-2xl object-cover border border-stone-200 shadow-xs"
+                                />
+                              ) : (
+                                <div className="w-24 h-16 rounded-2xl bg-gradient-to-br from-stone-100 to-amber-50/70 border border-stone-200/80 flex items-center justify-center text-stone-400 font-extrabold text-lg">
+                                  {item.name.slice(0, 2).toUpperCase()}
+                                </div>
+                              )}
+
+                              {simpleCartLine ? (
+                                <div
+                                  style={{ backgroundColor: brandColor }}
+                                  className="w-full rounded-xl text-white flex items-center justify-between px-1.5 py-1 shadow-sm"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => updateCartQty(simpleCartLine.key, -1)}
+                                    className="w-7 h-7 rounded-lg hover:bg-white/20 flex items-center justify-center"
+                                    aria-label="Remove one"
+                                  >
+                                    <Minus className="w-3.5 h-3.5" />
+                                  </button>
+                                  <span className="font-mono font-extrabold text-xs">{simpleCartLine.quantity}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => updateCartQty(simpleCartLine.key, 1)}
+                                    className="w-7 h-7 rounded-lg hover:bg-white/20 flex items-center justify-center"
+                                    aria-label="Add one more"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  disabled={!item.is_available}
+                                  onClick={() => {
+                                    if (isCustomizable) {
+                                      setCustomizingItem(item);
+                                      setSelVariantId(
+                                        item.variants?.find((v: any) => v.is_default)?.id || item.variants?.[0]?.id
+                                      );
+                                      setSelAddonIds([]);
+                                      setItemNote("");
+                                    } else {
+                                      addItemToCart(item);
+                                    }
+                                  }}
+                                  style={{ backgroundColor: item.is_available ? brandColor : undefined }}
+                                  className="w-full py-2 rounded-xl text-white disabled:bg-stone-300 text-xs font-extrabold min-h-[36px] shadow-sm"
+                                >
+                                  {itemCartQty > 0 ? `+ Add (${itemCartQty})` : "+ ADD"}
+                                </button>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </section>
                 )
@@ -1119,9 +1188,17 @@ export default function CustomerQrPage() {
                 setCustomizingItem(null);
               }}
               style={{ backgroundColor: brandColor }}
-              className="w-full py-3.5 rounded-2xl text-white font-bold text-sm"
+              className="w-full py-3.5 rounded-2xl text-white font-extrabold text-sm shadow-md"
             >
-              Add to Cart
+              Add to Cart ·{" "}
+              {formatMinorCurrency(
+                (customizingItem.base_price_minor || 0) +
+                  (customizingItem.variants?.find((v: any) => v.id === selVariantId)?.price_delta_minor || 0) +
+                  (customizingItem.addons || [])
+                    .filter((a: any) => selAddonIds.includes(a.id))
+                    .reduce((s: number, a: any) => s + (a.price_minor || 0), 0),
+                currency
+              )}
             </button>
           </div>
         </div>
@@ -1130,7 +1207,7 @@ export default function CustomerQrPage() {
       {/* Bottom Mobile Navigation (3 clean tabs: Menu, Cart, Orders/Receipt) */}
       <nav
         aria-label="Customer Dining Navigation"
-        className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-xl bg-white/95 backdrop-blur border-t border-slate-200 grid grid-cols-3 z-30 no-print"
+        className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-xl bg-white/95 backdrop-blur-md border-t border-stone-200 grid grid-cols-3 z-30 no-print shadow-[0_-4px_20px_rgba(15,23,42,0.05)]"
       >
         {[
           { id: "menu", label: t("browse_menu", locale), icon: Utensils },
@@ -1147,8 +1224,8 @@ export default function CustomerQrPage() {
             <button
               key={nav.id}
               onClick={() => setTab(nav.id as any)}
-              className={`py-3 flex flex-col items-center justify-center gap-1 text-xs font-bold min-h-[58px] ${
-                active ? "text-teal-700" : "text-slate-500"
+              className={`py-3 flex flex-col items-center justify-center gap-1 text-xs font-extrabold min-h-[60px] ${
+                active ? "text-teal-700" : "text-slate-400 hover:text-slate-700"
               }`}
             >
               <Icon className="w-5 h-5" />
@@ -1157,6 +1234,7 @@ export default function CustomerQrPage() {
           );
         })}
       </nav>
+    </div>
     </div>
   );
 }

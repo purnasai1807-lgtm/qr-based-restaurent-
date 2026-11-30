@@ -21,6 +21,7 @@ import { API_V1, getWsBaseUrl } from "@/lib/config";
 import { useAuth } from "@/lib/auth-context";
 import { useRealtimeSocket } from "@/lib/use-websocket";
 import { TopNav } from "@/components/TopNav";
+import { PageSkeleton } from "@/components/Skeletons";
 
 export default function PosPage() {
   const { accessToken, loading, user, hasPermission } = useAuth();
@@ -142,14 +143,15 @@ export default function PosPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-slate-500">
-        <Loader2 className="w-6 h-6 animate-spin mr-2 text-teal-700" /> Loading POS...
+      <div className="min-h-screen bg-[#faf9f6]">
+        <TopNav />
+        <PageSkeleton cards={4} />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-[#faf9f6]">
       <div className="no-print">
         <TopNav />
       </div>
@@ -722,20 +724,26 @@ export default function PosPage() {
                   </div>
                 )}
 
-                {/* Record Payment Form */}
+                {/* Record Payment Form with Quick Method Tiles */}
                 {selectedBill.balance_minor > 0 && selectedBill.status !== "VOIDED" && (
-                  <div className="space-y-2 pt-1 no-print">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <select
-                        value={payMethod}
-                        onChange={(e) => setPayMethod(e.target.value)}
-                        className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold"
-                      >
-                        <option value="CASH">Cash</option>
-                        <option value="UPI">UPI</option>
-                        <option value="CARD">Card</option>
-                        <option value="ONLINE">Online</option>
-                      </select>
+                  <div className="space-y-2.5 pt-1 no-print">
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {(["CASH", "UPI", "CARD", "ONLINE"] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setPayMethod(m)}
+                          className={`py-2 rounded-xl text-xs font-extrabold border transition ${
+                            payMethod === m
+                              ? "bg-teal-700 text-white border-teal-700 shadow-xs"
+                              : "bg-white text-slate-700 border-stone-300 hover:bg-stone-50"
+                          }`}
+                        >
+                          {m}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <input
                         type="number"
                         min="0"
@@ -743,13 +751,13 @@ export default function PosPage() {
                         value={payAmountRupees}
                         onChange={(e) => setPayAmountRupees(e.target.value)}
                         placeholder={`Full (${(selectedBill.balance_minor / 100).toFixed(2)})`}
-                        className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-mono"
+                        className="px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-mono"
                       />
                       <input
                         value={payReference}
                         onChange={(e) => setPayReference(e.target.value)}
                         placeholder="Ref / UTR (optional)"
-                        className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs"
+                        className="px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs"
                       />
                     </div>
                     <button

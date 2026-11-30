@@ -24,9 +24,12 @@ import {
   Power,
   QrCode,
   RefreshCw,
+  Search,
   Settings,
+  ShoppingBag,
   Star,
   Trash2,
+  TrendingUp,
   UserPlus,
   Users,
   Utensils,
@@ -35,6 +38,7 @@ import {
 import { API_V1 } from "@/lib/config";
 import { useAuth } from "@/lib/auth-context";
 import { TopNav } from "@/components/TopNav";
+import { PageSkeleton } from "@/components/Skeletons";
 import { ScannableQrModal, resolveLiveQrBaseUrl } from "@/components/QrCodeModal";
 import { InventoryTab } from "@/components/dashboard/InventoryTab";
 import { CustomersTab } from "@/components/dashboard/CustomersTab";
@@ -96,6 +100,7 @@ export default function DashboardPage() {
   // Menu forms
   const [newCategoryName, setNewCategoryName] = useState("");
   const [menuCategoryFilter, setMenuCategoryFilter] = useState("ALL");
+  const [menuSearch, setMenuSearch] = useState("");
   const [itemName, setItemName] = useState("");
   const [itemPrice, setItemPrice] = useState("");
   const [itemCatId, setItemCatId] = useState("");
@@ -309,8 +314,9 @@ export default function DashboardPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-slate-500">
-        <Loader2 className="w-6 h-6 animate-spin mr-2 text-teal-700" /> Loading dashboard...
+      <div className="min-h-screen bg-[#faf9f6]">
+        <TopNav />
+        <PageSkeleton cards={4} />
       </div>
     );
   }
@@ -319,7 +325,7 @@ export default function DashboardPage() {
   const reservationShareUrl = branchId ? `${publicOrigin}/reserve/${branchId}` : "";
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-[#faf9f6]">
       <div className="no-print">
         <TopNav />
       </div>
@@ -438,35 +444,55 @@ export default function DashboardPage() {
 
               {/* Primary KPIs */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
-                  <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Settled Sales</div>
-                  <div className="text-2xl font-extrabold font-mono text-slate-900 mt-1">
+                <div className="bg-white rounded-3xl border border-stone-200/90 p-5 shadow-xs hover:shadow-md transition">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Settled Sales</span>
+                    <span className="w-8 h-8 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center">
+                      <TrendingUp className="w-4 h-4" />
+                    </span>
+                  </div>
+                  <div className="text-2xl font-black font-mono text-slate-900 mt-2">
                     {formatMinorCurrency(analytics.kpis.total_sales_minor, currency)}
                   </div>
-                  <p className="text-xs text-slate-500 mt-2">{analytics.kpis.total_sales_summary}</p>
+                  <p className="text-xs text-slate-500 mt-2 leading-relaxed">{analytics.kpis.total_sales_summary}</p>
                 </div>
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
-                  <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Orders &amp; Avg Spend</div>
-                  <div className="text-2xl font-extrabold font-mono text-slate-900 mt-1">
+                <div className="bg-white rounded-3xl border border-stone-200/90 p-5 shadow-xs hover:shadow-md transition">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Orders &amp; Avg Spend</span>
+                    <span className="w-8 h-8 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center">
+                      <ShoppingBag className="w-4 h-4" />
+                    </span>
+                  </div>
+                  <div className="text-2xl font-black font-mono text-slate-900 mt-2">
                     {analytics.kpis.total_orders}
                   </div>
-                  <p className="text-xs text-slate-500 mt-2">{analytics.kpis.average_order_value_summary}</p>
+                  <p className="text-xs text-slate-500 mt-2 leading-relaxed">{analytics.kpis.average_order_value_summary}</p>
                 </div>
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
-                  <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Table Utilization</div>
-                  <div className="text-2xl font-extrabold font-mono text-slate-900 mt-1">
+                <div className="bg-white rounded-3xl border border-stone-200/90 p-5 shadow-xs hover:shadow-md transition">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Table Utilization</span>
+                    <span className="w-8 h-8 rounded-xl bg-sky-50 text-sky-700 flex items-center justify-center">
+                      <LayoutGrid className="w-4 h-4" />
+                    </span>
+                  </div>
+                  <div className="text-2xl font-black font-mono text-slate-900 mt-2">
                     {analytics.kpis.active_tables} / {analytics.kpis.total_tables}
                   </div>
-                  <p className="text-xs text-slate-500 mt-2">
+                  <p className="text-xs text-slate-500 mt-2 leading-relaxed">
                     {analytics.kpis.table_utilization_percent}% of active tables currently seated.
                   </p>
                 </div>
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
-                  <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Avg Kitchen Speed</div>
-                  <div className="text-2xl font-extrabold font-mono text-slate-900 mt-1">
+                <div className="bg-white rounded-3xl border border-stone-200/90 p-5 shadow-xs hover:shadow-md transition">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Avg Kitchen Speed</span>
+                    <span className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
+                      <Clock className="w-4 h-4" />
+                    </span>
+                  </div>
+                  <div className="text-2xl font-black font-mono text-slate-900 mt-2">
                     {analytics.kpis.average_prep_time_minutes !== null ? `${analytics.kpis.average_prep_time_minutes}m` : "—"}
                   </div>
-                  <p className="text-xs text-slate-500 mt-2">{analytics.kpis.average_prep_time_summary}</p>
+                  <p className="text-xs text-slate-500 mt-2 leading-relaxed">{analytics.kpis.average_prep_time_summary}</p>
                 </div>
               </div>
 
@@ -911,13 +937,39 @@ export default function DashboardPage() {
                 </div>
               )}
 
+              {/* Menu Search Bar */}
+              <div className="flex items-center gap-2 bg-white rounded-2xl border border-stone-200 px-3.5 py-2.5 shadow-xs">
+                <Search className="w-4 h-4 text-slate-400 shrink-0" />
+                <input
+                  value={menuSearch}
+                  onChange={(e) => setMenuSearch(e.target.value)}
+                  placeholder="Quick search dishes by name or description..."
+                  className="flex-1 text-sm outline-none bg-transparent text-slate-800 placeholder:text-slate-400"
+                />
+                {menuSearch && (
+                  <button type="button" onClick={() => setMenuSearch("")} className="text-slate-400 hover:text-slate-700">
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
               {/* Menu Items List with Photo Upload & Inline Editor */}
               <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 shadow-xs">
-                {menuItems.filter((it) => menuCategoryFilter === "ALL" || it.category_id === menuCategoryFilter).length === 0 ? (
-                  <p className="p-10 text-center text-sm text-slate-500">No dishes in this category yet.</p>
+                {menuItems.filter((it) => {
+                  const matchCat = menuCategoryFilter === "ALL" || it.category_id === menuCategoryFilter;
+                  const q = menuSearch.trim().toLowerCase();
+                  const matchQ = !q || it.name.toLowerCase().includes(q) || (it.description || "").toLowerCase().includes(q);
+                  return matchCat && matchQ;
+                }).length === 0 ? (
+                  <p className="p-10 text-center text-sm text-slate-500">No matching dishes found.</p>
                 ) : (
                   menuItems
-                    .filter((it) => menuCategoryFilter === "ALL" || it.category_id === menuCategoryFilter)
+                    .filter((it) => {
+                      const matchCat = menuCategoryFilter === "ALL" || it.category_id === menuCategoryFilter;
+                      const q = menuSearch.trim().toLowerCase();
+                      const matchQ = !q || it.name.toLowerCase().includes(q) || (it.description || "").toLowerCase().includes(q);
+                      return matchCat && matchQ;
+                    })
                     .map((it) => {
                       const catName = categories.find((c) => c.id === it.category_id)?.name || "";
                       const isEditing = editingItemId === it.id;
@@ -1286,6 +1338,7 @@ export default function DashboardPage() {
                   tableCode={activeQrModal.code}
                   tableName={activeQrModal.name}
                   floorName={activeQrModal.floor}
+                  restaurantName={restaurant?.name || user?.restaurant?.name}
                   token={activeQrModal.token}
                   baseUrl={qrBaseUrl || resolveLiveQrBaseUrl()}
                   onClose={() => setActiveQrModal(null)}
