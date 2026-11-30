@@ -119,3 +119,57 @@ def test_rbac_enforcement_employee_revocation_support_restrictions_and_subscript
     # Branch limit (1) and Table limit (1) MUST now block creating a 2nd branch or 2nd table!
     assert client.post("/api/v1/branches", headers=h_owner, json={"name": "Branch 2", "code": "B2"}).status_code == 403
     assert client.post(f"/api/v1/floors/{fl['id']}/tables", headers=h_owner, json={"code": "T2", "name": "T2", "capacity": 4}).status_code == 403
+
+
+def test_only_manager_and_admin_can_add_update_and_delete_menu_and_prices(client: TestClient):
+    uid = uuid.uuid4().hex[:8]
+    owner = register_restaurant(client, email=f"m_own_{uid}@dineos-test.in", restaurant_name=f"MenuAuth {uid}")
+    h_own = auth_headers(owner["access_token"])
+    br = client.post("/api/v1/branches", headers=h_own, json={"name": "Main", "code": f"M{uid[:3]}"}).json()
+
+    admin_u = client.post(
+        "/api/v1/employees",
+        headers=h_own,
+        json={"full_name": "Resto Admin", "email": f"adm_{uid}@dineos-test.in", "password": "AdminPassword#1", "role": "RESTAURANT_ADMIN"},
+    ).json()
+    mgr_u = client.post(
+        "/api/v1/employees",
+        headers=h_own,
+        json={"full_name": "Branch Mgr", "email": f"mgr_{uid}@dineos-test.in", "password": "ManagerPassword#1", "role": "BRANCH_MANAGER", "branch_id": br["id"]},
+    ).json()
+    waiter_u = client.post(
+        "/api/v1/employees",
+        headers=h_own,
+        json={"full_name": "Waiter", "email": f"wt_{uid}@dineos-test.in", "password": "WaiterPassword#1", "role": "WAITER", "branch_id": br["id"]},
+    ).json()
+
+    h_adm = auth_headers(client.post("/api/v1/auth/login", json={"email": admin_u["email"], "password": "AdminPassword#1"}).json()["access_token"])
+    h_mgr = auth_headers(client.post("/api/v1/auth/login", json={"email": mgr_u["email"], "password": "ManagerPassword#1"}).json()["access_token"])
+    h_wt = auth_headers(client.post("/api/v1/auth/login", json={"email": waiter_u["email"], "password": "WaiterPassword#1"}).json()["access_token"])
+
+    # Admin creates category & dish with price
+    cat = client.post("/api/v1/menu/categories", headers=h_adm, json={"name": "Chef Specials"})
+    assert cat.status_code == 201
+    dish = client.post(
+        "/api/v1/menu/items",
+        headers=h_adm,
+        json={"category_id": cat.json()["id"], "name": "Ghee Roast Dosa", "base_price_minor": 18000, "dietary_type": "VEG"},
+    )
+    assert dish.status_code == 201
+    dish_id = dish.json()["id"]
+
+    # Manager updates dish price and toggles availability
+    upd = client.patch(f"/api/v1/menu/items/{dish_id}", headers=h_mgr, json={"base_price_minor": 21000})
+    assert upd.status_code == 200 and upd.json()["base_price_minor"] == 21000
+    avail = client.patch(f"/api/v1/menu/items/{dish_id}/availability", headers=h_mgr, json={"is_available": False})
+    assert avail.status_code == 200 and avail.json()["is_available"] is False
+
+    # Waiter MUST NOT be allowed to add, edit price, or delete menu items
+    assert client.post("/api/v1/menu/categories", headers=h_wt, json={"name": "Unauthorized"}).status_code == 403
+    assert client.post("/api/v1/menu/items", headers=h_wt, json={"category_id": cat.json()["id"], "name": "Free Food", "base_price_minor": 0}).status_code == 403
+    assert client.patch(f"/api/v1/menu/items/{dish_id}", headers=h_wt, json={"base_price_minor": 100}).status_code == 403
+    assert client.delete(f"/api/v1/menu/items/{dish_id}", headers=h_wt).status_code == 403
+
+    # Manager deletes dish cleanly
+    assert client.delete(f"/api/v1/menu/items/{dish_id}", headers=h_mgr).status_code == 200
+

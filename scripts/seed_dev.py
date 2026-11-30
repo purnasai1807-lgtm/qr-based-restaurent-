@@ -99,15 +99,18 @@ def seed() -> dict[str, str]:
             db.flush()
             db.add(UserRoleAssignment(user_id=owner_a.id, tenant_id=t_a.id, role=UserRole.RESTAURANT_OWNER.value))
 
-            for email, name, role in [
-                ("kitchen@spicegarden.in", "Chef Ravi", UserRole.KITCHEN_STAFF.value),
-                ("waiter@spicegarden.in", "Arjun Waiter", UserRole.WAITER.value),
-                ("cashier@spicegarden.in", "Priya Cashier", UserRole.CASHIER.value),
+            for email, name, role, pwd in [
+                ("admin@spicegarden.in", "Aarav Admin", UserRole.RESTAURANT_ADMIN.value, "AdminPass#2026"),
+                ("manager@spicegarden.in", "Vikram Manager", UserRole.BRANCH_MANAGER.value, "ManagerPass#2026"),
+                ("kitchen@spicegarden.in", "Chef Ravi", UserRole.KITCHEN_STAFF.value, "StaffPass#2026"),
+                ("waiter@spicegarden.in", "Arjun Waiter", UserRole.WAITER.value, "StaffPass#2026"),
+                ("cashier@spicegarden.in", "Priya Cashier", UserRole.CASHIER.value, "StaffPass#2026"),
             ]:
-                u = User(tenant_id=t_a.id, email=email, full_name=name, password_hash=hash_password("StaffPass#2026"))
+                u = User(tenant_id=t_a.id, email=email, full_name=name, password_hash=hash_password(pwd))
                 db.add(u)
                 db.flush()
-                db.add(UserRoleAssignment(user_id=u.id, tenant_id=t_a.id, role=role, branch_id=b_hyd.id))
+                bid = None if role == UserRole.RESTAURANT_ADMIN.value else b_hyd.id
+                db.add(UserRoleAssignment(user_id=u.id, tenant_id=t_a.id, role=role, branch_id=bid))
 
             # 3 Floors x 10 Tables = 30 unique QR codes
             first_qr = None
@@ -196,6 +199,18 @@ def seed() -> dict[str, str]:
         else:
             qr = db.scalar(select(QrCode).where(QrCode.tenant_id == t_a.id, QrCode.is_active.is_(True)))
             info["first_qr_token"] = qr.token if qr else ""
+            b_hyd = db.scalar(select(Branch).where(Branch.tenant_id == t_a.id))
+            # Ensure Admin and Manager accounts also exist on already-seeded local DBs
+            for email, name, role, pwd in [
+                ("admin@spicegarden.in", "Aarav Admin", UserRole.RESTAURANT_ADMIN.value, "AdminPass#2026"),
+                ("manager@spicegarden.in", "Vikram Manager", UserRole.BRANCH_MANAGER.value, "ManagerPass#2026"),
+            ]:
+                if not db.scalar(select(User).where(User.email == email)):
+                    u = User(tenant_id=t_a.id, email=email, full_name=name, password_hash=hash_password(pwd))
+                    db.add(u)
+                    db.flush()
+                    bid = None if role == UserRole.RESTAURANT_ADMIN.value else (b_hyd.id if b_hyd else None)
+                    db.add(UserRoleAssignment(user_id=u.id, tenant_id=t_a.id, role=role, branch_id=bid))
 
         # Restaurant B: Coastal Kitchen
         if not db.scalar(select(Tenant).where(Tenant.slug == "coastal-kitchen")):

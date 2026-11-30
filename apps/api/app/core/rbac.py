@@ -180,6 +180,8 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "waitlist:manage",
         "sessions:read",
         "sessions:close",
+        "menu:read",
+        "menu:write",
         "orders:read",
         "waiter:read",
         "waiter:update",

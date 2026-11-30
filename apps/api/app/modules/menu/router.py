@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.audit import record_audit
 from app.core.database import get_db
-from app.core.rbac import AuthContext, require_permissions
+from app.core.rbac import AuthContext, get_current_context, require_permissions
 from app.core.storage import save_uploaded_image
 from app.models.enums import DietaryType
 from app.models.menu_orders import MenuCategory, MenuItem, MenuItemAddon, MenuItemVariant
@@ -192,6 +192,22 @@ def update_category(
     return {"id": cat.id, "name": cat.name, "is_active": cat.is_active}
 
 
+@router.delete("/menu/categories/{category_id}")
+def delete_category(
+    category_id: str,
+    ctx: AuthContext = Depends(require_permissions("menu:write")),
+    db: Session = Depends(get_db),
+):
+    tenant_id = ctx.assert_tenant_context()
+    cat = db.scalar(select(MenuCategory).where(MenuCategory.id == category_id, MenuCategory.tenant_id == tenant_id))
+    if not cat:
+        raise HTTPException(status_code=404, detail="Category not found.")
+    cat.is_active = False
+    record_audit(db, action="MENU_CATEGORY_DELETED", entity_type="MenuCategory", entity_id=cat.id, ctx=ctx)
+    db.commit()
+    return {"id": cat.id, "deleted": True}
+
+
 @router.get("/menu/items")
 def list_menu_items(
     branch_id: Optional[str] = Query(default=None),
@@ -292,13 +308,32 @@ def update_menu_item(
     return _serialize_menu_items(db, [item])[0]
 
 
+@router.delete("/menu/items/{item_id}")
+def delete_menu_item(
+    item_id: str,
+    ctx: AuthContext = Depends(require_permissions("menu:write")),
+    db: Session = Depends(get_db),
+):
+    tenant_id = ctx.assert_tenant_context()
+    item = db.scalar(select(MenuItem).where(MenuItem.id == item_id, MenuItem.tenant_id == tenant_id))
+    if not item:
+        raise HTTPException(status_code=404, detail="Menu item not found.")
+    item.is_active = False
+    item.is_available = False
+    record_audit(db, action="MENU_ITEM_DELETED", entity_type="MenuItem", entity_id=item.id, ctx=ctx, after={"name": item.name})
+    db.commit()
+    return {"id": item.id, "deleted": True}
+
+
 @router.patch("/menu/items/{item_id}/availability")
 def toggle_item_availability(
     item_id: str,
     payload: AvailabilityToggleRequest,
-    ctx: AuthContext = Depends(require_permissions("kitchen:update")),
+    ctx: AuthContext = Depends(get_current_context),
     db: Session = Depends(get_db),
 ):
+    if not (ctx.has_permission("menu:write") or ctx.has_permission("kitchen:update")):
+        raise HTTPException(status_code=403, detail="Only managers, admins, or kitchen staff can update item availability.")
     tenant_id = ctx.assert_tenant_context()
     item = db.scalar(select(MenuItem).where(MenuItem.id == item_id, MenuItem.tenant_id == tenant_id))
     if not item:

@@ -21,7 +21,7 @@ export function TopNav() {
   const router = useRouter();
 
   const navLinks = [
-    { href: "/dashboard", label: "Management", icon: LayoutDashboard, show: hasPermission("analytics:read") || hasPermission("restaurant:read") },
+    { href: "/dashboard", label: "Management", icon: LayoutDashboard, show: hasPermission("analytics:read") || hasPermission("menu:write") || hasPermission("restaurant:write") },
     { href: "/onboarding", label: "Setup Wizard", icon: Sparkles, show: hasPermission("restaurant:write") && user?.restaurant && !user.restaurant.onboarding_completed },
     { href: "/kds", label: "Kitchen (KDS)", icon: ChefHat, show: hasPermission("kitchen:read") },
     { href: "/waiter", label: "Waiter & Floor", icon: BellRing, show: hasPermission("waiter:read") },

@@ -11,9 +11,11 @@ import {
   Download,
   LayoutGrid,
   Loader2,
+  Pencil,
   Plus,
   QrCode,
   Settings,
+  Trash2,
   Users,
   Utensils,
 } from "lucide-react";
@@ -53,9 +55,20 @@ export default function DashboardPage() {
   const [resPhone, setResPhone] = useState("");
   const [resParty, setResParty] = useState("4");
   const [resTime, setResTime] = useState("");
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [menuCategoryFilter, setMenuCategoryFilter] = useState("ALL");
   const [itemName, setItemName] = useState("");
   const [itemPrice, setItemPrice] = useState("");
   const [itemCatId, setItemCatId] = useState("");
+  const [itemDiet, setItemDiet] = useState("VEG");
+  const [itemPrepMins, setItemPrepMins] = useState("15");
+  const [itemStation, setItemStation] = useState("MAIN");
+  const [itemDesc, setItemDesc] = useState("");
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [editItemName, setEditItemName] = useState("");
+  const [editItemPrice, setEditItemPrice] = useState("");
+  const [editItemDiet, setEditItemDiet] = useState("VEG");
+  const [editItemDesc, setEditItemDesc] = useState("");
   const [ingName, setIngName] = useState("");
   const [ingStock, setIngStock] = useState("10");
   const [ingUnit, setIngUnit] = useState("kg");
@@ -141,14 +154,20 @@ export default function DashboardPage() {
 
   const allTabs: Array<{ id: TabId; label: string; icon: any; show: boolean }> = [
     { id: "analytics", label: "Business Overview", icon: BarChart3, show: hasPermission("analytics:read") },
+    { id: "menu", label: "Menu & Prices", icon: Utensils, show: hasPermission("menu:read") },
     { id: "floors", label: "Floors & QR Tables", icon: LayoutGrid, show: hasPermission("tables:read") },
     { id: "reservations", label: "Reservations & Waitlist", icon: CalendarClock, show: hasPermission("reservations:read") },
-    { id: "menu", label: "Menu", icon: Utensils, show: hasPermission("menu:read") },
     { id: "inventory", label: "Inventory", icon: Boxes, show: hasPermission("inventory:read") },
     { id: "employees", label: "Team & Staff", icon: Users, show: hasPermission("employees:read") },
     { id: "settings", label: "Settings & GST", icon: Settings, show: hasPermission("restaurant:write") },
   ];
   const tabs = allTabs.filter((t) => t.show);
+
+  useEffect(() => {
+    if (!loading && tabs.length > 0 && !tabs.some((t) => t.id === tab)) {
+      setTab(tabs[0].id);
+    }
+  }, [loading, tabs, tab]);
 
   if (loading) {
     return (
@@ -516,83 +535,364 @@ export default function DashboardPage() {
             </div>
           )}
 
-          {/* MENU */}
+          {/* MENU & PRICES */}
           {tab === "menu" && (
             <div className="space-y-5">
-              <h1 className="text-2xl font-bold text-slate-900">Menu Management ({menuItems.length} dishes)</h1>
-              {hasPermission("menu:write") && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    run(async () => {
-                      let cid = itemCatId;
-                      if (!cid) {
-                        const c = await apiRequest<any>(API_V1, "/menu/categories", {
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h1 className="text-2xl font-bold text-slate-900">Menu &amp; Price Management ({menuItems.length} dishes)</h1>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Managers &amp; Admins can add categories, add dishes with prices, update prices anytime, or mark items out of stock. Changes update the live QR menu immediately without altering past bills.
+                  </p>
+                </div>
+              </div>
+
+              {hasPermission("menu:write") ? (
+                <div className="space-y-4">
+                  {/* Quick Add Category */}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!newCategoryName.trim()) return;
+                      run(async () => {
+                        const created = await apiRequest<any>(API_V1, "/menu/categories", {
                           method: "POST",
                           token: accessToken,
-                          body: { name: "Main Course" },
+                          body: { name: newCategoryName.trim(), sort_order: categories.length + 1 },
                         });
-                        cid = c.id;
-                      }
-                      await apiRequest(API_V1, "/menu/items", {
-                        method: "POST",
-                        token: accessToken,
-                        body: {
-                          category_id: cid,
-                          name: itemName,
-                          base_price_minor: Math.round(parseFloat(itemPrice || "0") * 100),
-                          dietary_type: "VEG",
-                        },
-                      });
-                      setItemName("");
-                      setItemPrice("");
-                    }, "Dish added to menu.");
-                  }}
-                  className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm grid grid-cols-1 sm:grid-cols-4 gap-3"
-                >
-                  <select value={itemCatId} onChange={(e) => setItemCatId(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white">
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                    {categories.length === 0 && <option value="">Default Category</option>}
-                  </select>
-                  <input required value={itemName} onChange={(e) => setItemName(e.target.value)} placeholder="Dish Name" className="px-3 py-2 rounded-xl border border-slate-300 text-sm" />
-                  <input required type="number" step="1" min="1" value={itemPrice} onChange={(e) => setItemPrice(e.target.value)} placeholder="Price (₹)" className="px-3 py-2 rounded-xl border border-slate-300 text-sm" />
-                  <button disabled={busy} className="px-4 py-2 rounded-xl bg-teal-700 text-white text-sm font-semibold">
-                    + Add Dish
-                  </button>
-                </form>
-              )}
+                        setItemCatId(created.id);
+                        setNewCategoryName("");
+                      }, "Menu category added.");
+                    }}
+                    className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center gap-3"
+                  >
+                    <input
+                      required
+                      value={newCategoryName}
+                      onChange={(e) => setNewCategoryName(e.target.value)}
+                      placeholder="New category name (e.g. Desserts, Chinese, Breads)..."
+                      className="flex-1 min-w-[220px] px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                    />
+                    <button disabled={busy} className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold inline-flex items-center gap-1.5">
+                      <Plus className="w-4 h-4" /> Add Category
+                    </button>
+                  </form>
 
-              <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 shadow-sm">
-                {menuItems.map((it) => (
-                  <div key={it.id} className="p-4 flex items-center justify-between gap-3">
-                    <div>
-                      <div className="font-semibold text-slate-900 text-sm">{it.name}</div>
-                      <div className="text-xs text-slate-500">
-                        {formatMinorCurrency(it.base_price_minor, currency)} · {it.dietary_type} · Station: {it.kitchen_station}
+                  {/* Add Dish & Price Form */}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const priceNum = parseFloat(itemPrice || "0");
+                      if (Number.isNaN(priceNum) || priceNum < 0) {
+                        setErr("Enter a valid dish price.");
+                        return;
+                      }
+                      run(async () => {
+                        let cid = itemCatId;
+                        if (!cid) {
+                          const c = await apiRequest<any>(API_V1, "/menu/categories", {
+                            method: "POST",
+                            token: accessToken,
+                            body: { name: "Main Course" },
+                          });
+                          cid = c.id;
+                          setItemCatId(cid);
+                        }
+                        await apiRequest(API_V1, "/menu/items", {
+                          method: "POST",
+                          token: accessToken,
+                          body: {
+                            category_id: cid,
+                            name: itemName.trim(),
+                            description: itemDesc.trim() || undefined,
+                            base_price_minor: Math.round(priceNum * 100),
+                            dietary_type: itemDiet,
+                            prep_time_minutes: parseInt(itemPrepMins, 10) || 15,
+                            kitchen_station: itemStation,
+                          },
+                        });
+                        setItemName("");
+                        setItemPrice("");
+                        setItemDesc("");
+                      }, "Dish and price added to the live QR menu!");
+                    }}
+                    className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3"
+                  >
+                    <h2 className="font-bold text-sm text-slate-900">Add New Menu Item &amp; Price</h2>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                      <select
+                        value={itemCatId}
+                        onChange={(e) => setItemCatId(e.target.value)}
+                        aria-label="Category"
+                        className="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                      >
+                        {categories.map((c) => (
+                          <option key={c.id} value={c.id}>{c.name}</option>
+                        ))}
+                        {categories.length === 0 && <option value="">Main Course (auto-created)</option>}
+                      </select>
+                      <input
+                        required
+                        value={itemName}
+                        onChange={(e) => setItemName(e.target.value)}
+                        placeholder="Dish Name (e.g. Butter Chicken)"
+                        className="px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                      />
+                      <input
+                        required
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={itemPrice}
+                        onChange={(e) => setItemPrice(e.target.value)}
+                        placeholder="Price in ₹ (e.g. 320)"
+                        className="px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                      />
+                      <select
+                        value={itemDiet}
+                        onChange={(e) => setItemDiet(e.target.value)}
+                        aria-label="Dietary Type"
+                        className="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                      >
+                        <option value="VEG">🟢 Veg</option>
+                        <option value="NON_VEG">🔴 Non-Veg</option>
+                        <option value="EGGETARIAN">🥚 Eggetarian</option>
+                        <option value="VEGAN">🌱 Vegan</option>
+                      </select>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                      <input
+                        value={itemDesc}
+                        onChange={(e) => setItemDesc(e.target.value)}
+                        placeholder="Short description (optional)"
+                        className="sm:col-span-2 px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                      />
+                      <select
+                        value={itemStation}
+                        onChange={(e) => setItemStation(e.target.value)}
+                        aria-label="Kitchen Station"
+                        className="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                      >
+                        <option value="MAIN">Station: MAIN</option>
+                        <option value="TANDOOR">Station: TANDOOR</option>
+                        <option value="GRILL">Station: GRILL</option>
+                        <option value="BAR">Station: BAR</option>
+                        <option value="DESSERT">Station: DESSERT</option>
+                      </select>
+                      <div className="flex gap-2">
+                        <input
+                          type="number"
+                          min="1"
+                          max="180"
+                          value={itemPrepMins}
+                          onChange={(e) => setItemPrepMins(e.target.value)}
+                          title="Prep time in minutes"
+                          className="w-20 px-2.5 py-2 rounded-xl border border-slate-300 text-sm"
+                        />
+                        <button
+                          disabled={busy}
+                          className="flex-1 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold"
+                        >
+                          + Add Dish
+                        </button>
                       </div>
                     </div>
+                  </form>
+                </div>
+              ) : (
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+                  View-only mode: only Restaurant Owners, Admins, and Managers can add or update menu items and prices.
+                </div>
+              )}
+
+              {/* Category Filter Pills */}
+              {categories.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMenuCategoryFilter("ALL")}
+                    className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${
+                      menuCategoryFilter === "ALL" ? "bg-slate-900 text-white border-slate-900" : "bg-white text-slate-700 border-slate-200"
+                    }`}
+                  >
+                    All Categories ({menuItems.length})
+                  </button>
+                  {categories.map((c) => (
                     <button
-                      onClick={() =>
-                        run(
-                          () =>
-                            apiRequest(API_V1, `/menu/items/${it.id}/availability`, {
-                              method: "PATCH",
-                              token: accessToken,
-                              body: { is_available: !it.is_available },
-                            }),
-                          `${it.name} marked ${it.is_available ? "out of stock" : "available"}.`
-                        )
-                      }
-                      className={`px-3 py-1.5 rounded-full text-xs font-bold ${
-                        it.is_available ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"
+                      type="button"
+                      key={c.id}
+                      onClick={() => setMenuCategoryFilter(c.id)}
+                      className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${
+                        menuCategoryFilter === c.id ? "bg-slate-900 text-white border-slate-900" : "bg-white text-slate-700 border-slate-200"
                       }`}
                     >
-                      {it.is_available ? "Available" : "Out of Stock"}
+                      {c.name} ({menuItems.filter((i) => i.category_id === c.id).length})
                     </button>
-                  </div>
-                ))}
+                  ))}
+                </div>
+              )}
+
+              {/* Menu Items List with Inline Price & Dish Editor */}
+              <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 shadow-sm">
+                {menuItems.filter((it) => menuCategoryFilter === "ALL" || it.category_id === menuCategoryFilter).length === 0 ? (
+                  <p className="p-8 text-center text-sm text-slate-500">No dishes in this category yet.</p>
+                ) : (
+                  menuItems
+                    .filter((it) => menuCategoryFilter === "ALL" || it.category_id === menuCategoryFilter)
+                    .map((it) => {
+                      const catName = categories.find((c) => c.id === it.category_id)?.name || "";
+                      const isEditing = editingItemId === it.id;
+                      return (
+                        <div key={it.id} className="p-4 space-y-3">
+                          {isEditing ? (
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                run(async () => {
+                                  await apiRequest(API_V1, `/menu/items/${it.id}`, {
+                                    method: "PATCH",
+                                    token: accessToken,
+                                    body: {
+                                      name: editItemName.trim(),
+                                      base_price_minor: Math.round(parseFloat(editItemPrice || "0") * 100),
+                                      dietary_type: editItemDiet,
+                                      description: editItemDesc.trim() || null,
+                                    },
+                                  });
+                                  setEditingItemId(null);
+                                }, `Updated "${editItemName.trim()}" and price live.`);
+                              }}
+                              className="grid grid-cols-1 sm:grid-cols-5 gap-2 items-center"
+                            >
+                              <input
+                                required
+                                value={editItemName}
+                                onChange={(e) => setEditItemName(e.target.value)}
+                                className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm"
+                                placeholder="Dish Name"
+                              />
+                              <input
+                                required
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                value={editItemPrice}
+                                onChange={(e) => setEditItemPrice(e.target.value)}
+                                className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm"
+                                placeholder="Price (₹)"
+                              />
+                              <select
+                                value={editItemDiet}
+                                onChange={(e) => setEditItemDiet(e.target.value)}
+                                className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm bg-white"
+                              >
+                                <option value="VEG">Veg</option>
+                                <option value="NON_VEG">Non-Veg</option>
+                                <option value="EGGETARIAN">Eggetarian</option>
+                                <option value="VEGAN">Vegan</option>
+                              </select>
+                              <input
+                                value={editItemDesc}
+                                onChange={(e) => setEditItemDesc(e.target.value)}
+                                className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm"
+                                placeholder="Description"
+                              />
+                              <div className="flex gap-1.5">
+                                <button disabled={busy} className="flex-1 py-1.5 rounded-lg bg-teal-700 text-white text-xs font-bold">
+                                  Save
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingItemId(null)}
+                                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </form>
+                          ) : (
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <span
+                                    className={`w-2.5 h-2.5 rounded-full ${
+                                      it.dietary_type === "NON_VEG" ? "bg-rose-600" : "bg-emerald-600"
+                                    }`}
+                                  />
+                                  <span className="font-semibold text-slate-900 text-sm">{it.name}</span>
+                                  {catName && (
+                                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">
+                                      {catName}
+                                    </span>
+                                  )}
+                                </div>
+                                {it.description && <p className="text-xs text-slate-500 mt-0.5">{it.description}</p>}
+                                <div className="text-xs text-slate-600 mt-1">
+                                  <strong className="text-slate-900 text-sm">
+                                    {formatMinorCurrency(it.base_price_minor, currency)}
+                                  </strong>{" "}
+                                  · {it.dietary_type} · ~{it.prep_time_minutes}m · Station: {it.kitchen_station}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2">
+                                {hasPermission("menu:write") && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingItemId(it.id);
+                                        setEditItemName(it.name);
+                                        setEditItemPrice((it.base_price_minor / 100).toFixed(2));
+                                        setEditItemDiet(it.dietary_type);
+                                        setEditItemDesc(it.description || "");
+                                      }}
+                                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1"
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" /> Edit Price
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (!window.confirm(`Remove "${it.name}" from the menu?`)) return;
+                                        run(
+                                          () => apiRequest(API_V1, `/menu/items/${it.id}`, { method: "DELETE", token: accessToken }),
+                                          `"${it.name}" removed from menu.`
+                                        );
+                                      }}
+                                      className="p-1.5 rounded-lg border border-rose-200 hover:bg-rose-50 text-rose-600"
+                                      title="Remove item"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    run(
+                                      () =>
+                                        apiRequest(API_V1, `/menu/items/${it.id}/availability`, {
+                                          method: "PATCH",
+                                          token: accessToken,
+                                          body: { is_available: !it.is_available },
+                                        }),
+                                      `${it.name} marked ${it.is_available ? "out of stock" : "available"}.`
+                                    )
+                                  }
+                                  className={`px-3 py-1.5 rounded-full text-xs font-bold ${
+                                    it.is_available ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"
+                                  }`}
+                                >
+                                  {it.is_available ? "Available" : "Out of Stock"}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                )}
               </div>
             </div>
           )}
