@@ -1,22 +1,20 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-import hmac
 import os
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.audit import record_audit
 from app.core.database import get_db
 from app.core.rbac import AuthContext, require_permissions
-from app.core.security import hash_password
 from app.core.subscriptions import ensure_default_plans, get_tenant_plan
 from app.models.billing import Payment
-from app.models.enums import PaymentStatus, SubscriptionStatus, SupportTicketStatus, TenantStatus, UserRole
+from app.models.enums import PaymentStatus, SubscriptionStatus, SupportTicketStatus, TenantStatus
 from app.models.platform import (
     AuditLog,
     Notification,
@@ -25,10 +23,8 @@ from app.models.platform import (
     Tenant,
     TenantSubscription,
     User,
-    UserRoleAssignment,
 )
 from app.models.restaurant import Branch, DiningTable, Restaurant
-from app.modules.auth.router import _build_auth_response
 
 router = APIRouter(tags=["SaaS Administration, Subscriptions & Support"])
 
@@ -64,12 +60,6 @@ class CreateSupportTicketRequest(BaseModel):
 class UpdateSupportTicketRequest(BaseModel):
     status: SupportTicketStatus
     resolution_note: Optional[str] = None
-
-
-class BootstrapSuperAdminRequest(BaseModel):
-    full_name: str = Field(min_length=2, max_length=180)
-    email: EmailStr
-    password: str = Field(min_length=10, max_length=128)
 
 
 # --- RESTAURANT-FACING SUBSCRIPTION, AUDIT & SUPPORT ---
@@ -439,115 +429,21 @@ def saas_list_audit_logs(
     ]
 
 
-# --- ONE-TIME FOUNDER SUPER ADMIN BOOTSTRAP ---
-
-@router.get("/saas/bootstrap-status")
-def saas_bootstrap_status(db: Session = Depends(get_db)):
-    """Indicates whether a platform Super Admin exists (never exposes secrets or account details)."""
-    existing_count = (
-        db.scalar(
-            select(func.count(UserRoleAssignment.id)).where(
-                UserRoleAssignment.role == UserRole.SAAS_SUPER_ADMIN.value,
-                UserRoleAssignment.is_active.is_(True),
-            )
-        )
-        or 0
-    )
-    bootstrap_configured = bool(os.environ.get("SUPER_ADMIN_BOOTSTRAP_SECRET", "").strip())
-    return {
-        "super_admin_exists": existing_count > 0,
-        "bootstrap_enabled": existing_count == 0 and bootstrap_configured,
-    }
-
-
-@router.post("/saas/bootstrap-super-admin", status_code=status.HTTP_201_CREATED)
-def bootstrap_super_admin(
-    payload: BootstrapSuperAdminRequest,
-    x_bootstrap_secret: Optional[str] = Header(default=None, alias="X-Bootstrap-Secret"),
-    db: Session = Depends(get_db),
-):
-    """
-    One-time cryptographic founder Super Admin creation.
-    Permanently locks the instant a SAAS_SUPER_ADMIN account exists.
-    """
-    expected = os.environ.get("SUPER_ADMIN_BOOTSTRAP_SECRET", "").strip()
-    if not expected:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Super Admin bootstrap is disabled on this environment.",
-        )
-    provided = (x_bootstrap_secret or "").strip()
-    if not provided or not hmac.compare_digest(provided, expected):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid bootstrap secret.")
-
-    existing_count = (
-        db.scalar(
-            select(func.count(UserRoleAssignment.id)).where(
-                UserRoleAssignment.role == UserRole.SAAS_SUPER_ADMIN.value,
-                UserRoleAssignment.is_active.is_(True),
-            )
-        )
-        or 0
-    )
-    if existing_count > 0:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="A platform Super Admin already exists. Bootstrap is permanently locked.",
-        )
-
-    email_norm = payload.email.lower().strip()
-    if db.scalar(select(User).where(User.email == email_norm)):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="An account with this email already exists. Use a dedicated founder email for Super Admin.",
-        )
-
-    ensure_default_plans(db)
-    user = User(
-        tenant_id=None,
-        email=email_norm,
-        full_name=payload.full_name.strip(),
-        password_hash=hash_password(payload.password),
-        is_active=True,
-        last_login_at=datetime.now(timezone.utc),
-    )
-    db.add(user)
-    db.flush()
-
-    db.add(
-        UserRoleAssignment(
-            user_id=user.id,
-            tenant_id=None,
-            role=UserRole.SAAS_SUPER_ADMIN.value,
-            is_active=True,
-        )
-    )
-    record_audit(
-        db,
-        action="SAAS_SUPER_ADMIN_BOOTSTRAPPED",
-        entity_type="User",
-        entity_id=user.id,
-        after={"email": email_norm},
-    )
-    db.commit()
-    return _build_auth_response(db, user)
-
-
-@router.api_route("/internal/worker-tick", methods=["POST", "GET"])
+@router.post("/internal/worker-tick")
 def trigger_scheduled_maintenance(
     authorization: Optional[str] = Header(default=None),
     x_worker_secret: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
     """
-    Vercel-Schedules-safe maintenance trigger: marks expired no-show reservations,
+    Cron/Vercel-Schedules-safe maintenance trigger: marks expired no-show reservations,
     generates low-stock alerts, and retries pending notifications.
     """
     expected = os.environ.get("CRON_SECRET", "").strip()
     provided = (x_worker_secret or "").strip()
     if not provided and authorization and authorization.lower().startswith("bearer "):
         provided = authorization.split(" ", 1)[1].strip()
-    if not expected or not provided or not hmac.compare_digest(provided, expected):
+    if not expected or provided != expected:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unauthorized maintenance trigger.")
 
     from app.models.business import Ingredient
