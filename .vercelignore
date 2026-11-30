@@ -1,0 +1,21 @@
+# Local virtualenvs, dependencies, caches & databases
+.venv
+venv
+node_modules
+.pnpm-store
+.local
+uploads
+backups
+__pycache__
+*.pyc
+.pytest_cache
+.next
+apps/web/.next
+.env
+.env.local
+.env.*.local
+playwright-report
+test-results
+coverage
+htmlcov
+*.log

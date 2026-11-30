@@ -9,7 +9,7 @@ from sqlalchemy import engine_from_config, pool
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from app.core.config import get_settings
+from app.core.config import get_settings, normalize_database_url
 from app.core.database import Base
 import app.models  # noqa: F401 - register all ORM models on Base.metadata
 
@@ -18,7 +18,13 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 settings = get_settings()
-db_url = os.environ.get("DATABASE_URL") or settings.DATABASE_URL
+raw_db_url = (
+    os.environ.get("DATABASE_URL_UNPOOLED")
+    or os.environ.get("POSTGRES_URL_NON_POOLING")
+    or os.environ.get("DATABASE_URL")
+    or settings.DATABASE_URL
+)
+db_url = normalize_database_url(raw_db_url)
 config.set_main_option("sqlalchemy.url", db_url.replace("%", "%%"))
 
 target_metadata = Base.metadata

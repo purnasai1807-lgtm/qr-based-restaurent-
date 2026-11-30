@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import List
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _FILE_PARENTS = Path(__file__).resolve().parents
@@ -94,7 +95,7 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
     LOG_LEVEL: str = "INFO"
 
-    DATABASE_URL: str = _default_database_url()
+    DATABASE_URL: str = Field(default_factory=_default_database_url)
     TEST_DATABASE_URL: str = f"sqlite:///{(ROOT_DIR / '.local' / 'dineos_test.db').as_posix()}"
 
     REDIS_URL: str = ""
@@ -105,7 +106,7 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 14
 
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
-    PUBLIC_APP_URL: str = _default_public_app_url()
+    PUBLIC_APP_URL: str = Field(default_factory=_default_public_app_url)
 
     RAZORPAY_MODE: str = "test"
     RAZORPAY_KEY_ID: str = "rzp_test_dineos_local"
@@ -113,7 +114,7 @@ class Settings(BaseSettings):
     RAZORPAY_WEBHOOK_SECRET: str = "rzp_webhook_test_secret_dineos_local"
 
     STORAGE_BACKEND: str = "local"
-    LOCAL_UPLOAD_DIR: str = _default_upload_dir()
+    LOCAL_UPLOAD_DIR: str = Field(default_factory=_default_upload_dir)
     S3_ENDPOINT_URL: str = ""
     S3_BUCKET: str = "dineos-assets"
     S3_ACCESS_KEY_ID: str = ""

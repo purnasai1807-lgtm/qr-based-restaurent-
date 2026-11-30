@@ -22,6 +22,7 @@ build/
 .env.local
 .env.*.local
 .local/
+.vercel/
 *.log
 *.pid
 coverage/
