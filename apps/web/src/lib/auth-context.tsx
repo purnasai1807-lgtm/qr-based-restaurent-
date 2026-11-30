@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { apiRequest } from "@dineos/api-client";
 import type { AuthUser } from "@dineos/shared-types";
 import { API_V1 } from "./config";
@@ -39,6 +39,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const refreshingRef = useRef<Promise<boolean> | null>(null);
 
   const setAuthSession = useCallback((token: string, refresh: string, nextUser: SessionUser) => {
     setAccessToken(token);
@@ -59,6 +60,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       window.localStorage.removeItem(USER_KEY);
     }
   }, []);
+
+  const attemptSilentRefresh = useCallback(async (): Promise<boolean> => {
+    if (typeof window === "undefined") return false;
+    if (refreshingRef.current) return refreshingRef.current;
+
+    const task = (async () => {
+      const rt = window.localStorage.getItem(REFRESH_KEY);
+      if (!rt) return false;
+      try {
+        const res = await apiRequest<{
+          access_token: string;
+          refresh_token: string;
+          user: SessionUser;
+        }>(API_V1, "/auth/refresh", {
+          method: "POST",
+          body: { refresh_token: rt },
+          timeoutMs: 10000,
+        });
+        setAuthSession(res.access_token, res.refresh_token, res.user);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        refreshingRef.current = null;
+      }
+    })();
+
+    refreshingRef.current = task;
+    return task;
+  }, [setAuthSession]);
 
   const refreshProfile = useCallback(async () => {
     if (typeof window === "undefined") return;
@@ -82,24 +113,64 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(me);
       window.localStorage.setItem(USER_KEY, JSON.stringify(me));
     } catch (e: any) {
-      // Only clear session when the backend explicitly rejects the token (401).
-      // Transient cold-start / network errors should never randomly sign users out.
-      if (e?.status === 401 || !cachedUserRaw) {
+      if (e?.status === 401) {
+        const refreshed = await attemptSilentRefresh();
+        if (!refreshed) {
+          clearSession();
+        }
+      } else if (!cachedUserRaw) {
         clearSession();
       }
     } finally {
       setLoading(false);
     }
-  }, [clearSession]);
+  }, [attemptSilentRefresh, clearSession]);
 
   useEffect(() => {
     refreshProfile();
   }, [refreshProfile]);
 
+  // Proactive silent refresh every 90 minutes so shift tablets (KDS/Waiter/POS) stay logged in smoothly
+  useEffect(() => {
+    if (!accessToken) return;
+    const id = setInterval(() => {
+      attemptSilentRefresh();
+    }, 90 * 60 * 1000);
+    return () => clearInterval(id);
+  }, [accessToken, attemptSilentRefresh]);
+
+  // Global 401 recovery: attempt silent refresh; if invalid/stale token, clear & route cleanly to /login
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onUnauthorized = async (evt: Event) => {
+      const detailMsg = (evt as CustomEvent)?.detail?.message || "";
+      // If Vercel ephemeral DB warning is the reason, keep the clear diagnostic message visible on screen
+      if (detailMsg.includes("persistent PostgreSQL")) {
+        return;
+      }
+      const refreshed = await attemptSilentRefresh();
+      if (!refreshed) {
+        clearSession();
+        const path = window.location.pathname;
+        const isPublic =
+          path === "/" ||
+          path.startsWith("/login") ||
+          path.startsWith("/q/") ||
+          path.startsWith("/reserve/") ||
+          path.startsWith("/invite/");
+        if (!isPublic) {
+          window.location.assign("/login?reason=session_expired");
+        }
+      }
+    };
+    window.addEventListener("dineos:unauthorized", onUnauthorized);
+    return () => window.removeEventListener("dineos:unauthorized", onUnauthorized);
+  }, [attemptSilentRefresh, clearSession]);
+
   const logout = useCallback(async () => {
     if (accessToken) {
       try {
-        await apiRequest(API_V1, "/auth/logout", { method: "POST", token: accessToken });
+        await apiRequest(API_V1, "/auth/logout", { method: "POST", token: accessToken, timeoutMs: 5000 });
       } catch {
         // Ignore network errors on logout
       }

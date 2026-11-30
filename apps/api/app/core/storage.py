@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import os
 import secrets
 from pathlib import Path
 
+import httpx
 from fastapi import HTTPException, UploadFile, status
 
 from app.core.config import get_settings
@@ -44,6 +46,27 @@ async def save_uploaded_image(tenant_id: str, category: str, file: UploadFile) -
     ext = ALLOWED_IMAGE_TYPES[content_type]
     filename = f"{secrets.token_hex(16)}{ext}"
     rel_dir = Path(tenant_id) / category
+
+    # Use Vercel Blob automatically when BLOB_READ_WRITE_TOKEN is configured (persistent global CDN)
+    blob_token = os.environ.get("BLOB_READ_WRITE_TOKEN", "").strip()
+    if blob_token:
+        blob_path = f"dineos/{rel_dir.as_posix()}/{filename}"
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            resp = await client.put(
+                f"https://blob.vercel-storage.com/{blob_path}",
+                content=data,
+                headers={
+                    "Authorization": f"Bearer {blob_token}",
+                    "Content-Type": content_type,
+                    "x-api-version": "7",
+                    "x-add-random-suffix": "0",
+                },
+            )
+            if resp.status_code < 300:
+                payload = resp.json()
+                if payload.get("url"):
+                    return str(payload["url"])
+
     target_dir = Path(settings.LOCAL_UPLOAD_DIR) / rel_dir
     target_dir.mkdir(parents=True, exist_ok=True)
     target_path = target_dir / filename

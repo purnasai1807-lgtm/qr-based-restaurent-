@@ -101,6 +101,7 @@ def _build_auth_response(db: Session, user: User) -> dict:
             "restaurant": {
                 "id": restaurant.id,
                 "name": restaurant.name,
+                "logo_url": restaurant.logo_url,
                 "currency": restaurant.currency,
                 "onboarding_completed": restaurant.onboarding_completed,
                 "onboarding_step": restaurant.onboarding_step,

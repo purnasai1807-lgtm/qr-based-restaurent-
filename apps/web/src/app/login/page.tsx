@@ -19,6 +19,7 @@ import { getHomeRouteForRole, useAuth, type SessionUser } from "@/lib/auth-conte
 function LoginForm() {
   const searchParams = useSearchParams();
   const initialMode = searchParams.get("mode") === "register" ? "register" : "login";
+  const sessionExpiredReason = searchParams.get("reason") === "session_expired";
   const [mode, setMode] = useState<"login" | "register">(initialMode);
 
   const [email, setEmail] = useState("");
@@ -160,6 +161,13 @@ function LoginForm() {
               Register Restaurant
             </button>
           </div>
+
+          {sessionExpiredReason && !error && (
+            <div className="mb-4 p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-amber-600" />
+              <span>Your previous session expired or was reset. Please sign in again to continue.</span>
+            </div>
+          )}
 
           {error && (
             <div

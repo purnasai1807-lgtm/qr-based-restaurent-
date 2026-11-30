@@ -75,3 +75,14 @@ def test_razorpay_hmac_signature_verification():
     wh_sig = compute_razorpay_webhook_signature(body, "wh_sec")
     assert verify_razorpay_webhook_signature(body, wh_sig, "wh_sec") is True
     assert verify_razorpay_webhook_signature(body, "bad", "wh_sec") is False
+
+
+def test_cloud_postgres_url_normalization():
+    from app.core.config import normalize_database_url
+
+    raw = "postgres://user:pass@ep-cool-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require&pgbouncer=true&supa=base-pooler.x"
+    clean = normalize_database_url(raw)
+    assert clean.startswith("postgresql+psycopg://")
+    assert "sslmode=require" in clean
+    assert "pgbouncer=" not in clean
+    assert "supa=" not in clean

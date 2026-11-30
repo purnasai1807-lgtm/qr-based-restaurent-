@@ -173,6 +173,13 @@ export async function apiRequest<T>(
         : Array.isArray(parsed?.detail)
         ? parsed.detail.map((d: any) => d.msg || JSON.stringify(d)).join("; ")
         : parsed?.message || `Request failed (${response.status})`;
+    if (response.status === 401 && token && typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("dineos:unauthorized", {
+          detail: { path, message: detail },
+        })
+      );
+    }
     throw new ApiError(response.status, detail, parsed?.code);
   }
 

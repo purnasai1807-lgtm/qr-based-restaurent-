@@ -7,6 +7,7 @@ from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import IS_VERCEL, get_settings
 from app.core.database import get_db
 from app.core.security import decode_token
 from app.models.enums import UserRole
@@ -324,8 +325,24 @@ def resolve_auth_context_from_token(token: str, db: Session, ip: Optional[str] =
     user_id = payload.get("sub")
     token_version = payload.get("tv")
     user = db.get(User, user_id)
-    if not user or not user.is_active:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account is inactive or not found.")
+    if not user:
+        if IS_VERCEL and not get_settings().is_postgres:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=(
+                    "Your session was reset because this Vercel deployment does not have a persistent PostgreSQL "
+                    "database attached yet. Connect Neon Postgres (DATABASE_URL) in Vercel Project → Storage and redeploy."
+                ),
+            )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Your session is no longer valid. Please sign in again.",
+        )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Your account has been deactivated by an administrator.",
+        )
     if user.token_version != token_version:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session has been revoked. Please sign in again.")
 

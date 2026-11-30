@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { AuthProvider } from "@/lib/auth-context";
 import { OfflineBanner } from "@/components/OfflineBanner";
+import { DeploymentHealthBanner } from "@/components/DeploymentHealthBanner";
 
 export const metadata: Metadata = {
   title: "DineOS — Commercial QR Restaurant Operations SaaS",
@@ -23,6 +24,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-screen bg-[#faf9f6] text-slate-900">
         <AuthProvider>
           <OfflineBanner />
+          <DeploymentHealthBanner />
           {children}
         </AuthProvider>
       </body>

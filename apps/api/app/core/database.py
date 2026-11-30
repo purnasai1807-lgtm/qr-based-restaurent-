@@ -9,8 +9,9 @@ from typing import Generator
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
-from app.core.config import get_settings
+from app.core.config import IS_VERCEL, get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +31,9 @@ def build_engine(database_url: str) -> Engine:
     engine_kwargs: dict = {"pool_pre_ping": True, "future": True}
     if is_sqlite:
         connect_args = {"check_same_thread": False, "timeout": 30}
+    elif IS_VERCEL:
+        # NullPool avoids exhausting serverless Postgres connection limits across concurrent Vercel lambdas
+        engine_kwargs["poolclass"] = NullPool
     else:
         engine_kwargs.update({"pool_size": 10, "max_overflow": 20, "pool_recycle": 1800})
 

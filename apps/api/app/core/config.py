@@ -4,6 +4,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 from typing import List
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -12,25 +13,54 @@ SERVICE_DIR = _FILE_PARENTS[2]  # apps/api locally, or /var/task on Vercel Servi
 ROOT_DIR = _FILE_PARENTS[4] if len(_FILE_PARENTS) > 4 else SERVICE_DIR
 IS_VERCEL = bool(os.environ.get("VERCEL"))
 
+_UNSUPPORTED_PSYCOPG_PARAMS = {"pgbouncer", "supa", "connection_limit", "pool_timeout"}
+
 
 def _default_database_url() -> str:
-    # Support standard Vercel Marketplace Postgres env vars automatically
-    for env_name in ("DATABASE_URL", "POSTGRES_URL", "POSTGRES_PRISMA_URL"):
+    # 1. Support standard & Marketplace Postgres env vars automatically (pooled preferred for serverless)
+    priority_keys = (
+        "DATABASE_URL_POOLED",
+        "DATABASE_URL",
+        "POSTGRES_URL",
+        "POSTGRES_PRISMA_URL",
+        "DATABASE_URL_UNPOOLED",
+        "POSTGRES_URL_NON_POOLING",
+    )
+    for env_name in priority_keys:
         val = os.environ.get(env_name, "").strip()
         if val:
             return normalize_database_url(val)
+
+    # 2. Support custom-prefixed Vercel Storage integrations (e.g. NEON_DATABASE_URL, STORAGE_POSTGRES_URL)
+    for env_name, raw_val in os.environ.items():
+        if env_name == "TEST_DATABASE_URL":
+            continue
+        if (env_name.endswith("_DATABASE_URL") or env_name.endswith("_POSTGRES_URL")) and raw_val.strip():
+            candidate = raw_val.strip()
+            if candidate.startswith(("postgres://", "postgresql://", "postgresql+psycopg://")):
+                return normalize_database_url(candidate)
+
     if IS_VERCEL:
         return "sqlite:////tmp/dineos.db"
     return f"sqlite:///{(ROOT_DIR / '.local' / 'dineos.db').as_posix()}"
 
 
 def normalize_database_url(url: str) -> str:
-    """Ensure PostgreSQL URLs from cloud providers use SQLAlchemy's psycopg v3 driver."""
-    if url.startswith("postgres://"):
-        return "postgresql+psycopg://" + url[len("postgres://") :]
-    if url.startswith("postgresql://"):
-        return "postgresql+psycopg://" + url[len("postgresql://") :]
-    return url
+    """Ensure PostgreSQL URLs from cloud providers use SQLAlchemy's psycopg v3 driver and strip non-psycopg params."""
+    normalized = url.strip()
+    if normalized.startswith("postgres://"):
+        normalized = "postgresql+psycopg://" + normalized[len("postgres://") :]
+    elif normalized.startswith("postgresql://"):
+        normalized = "postgresql+psycopg://" + normalized[len("postgresql://") :]
+
+    if normalized.startswith("postgresql+psycopg://") and "?" in normalized:
+        parts = urlsplit(normalized)
+        clean_params = [
+            (k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k.lower() not in _UNSUPPORTED_PSYCOPG_PARAMS
+        ]
+        normalized = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(clean_params), parts.fragment))
+
+    return normalized
 
 
 def _default_public_app_url() -> str:
